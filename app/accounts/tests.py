@@ -1,4 +1,8 @@
+from base64 import b64encode
+
 from allauth.account.models import EmailAddress
+from allauth.socialaccount.models import SocialApp
+from django.contrib.sites.models import Site
 from django.test import TestCase
 from django.urls import reverse
 from rest_framework import status
@@ -219,21 +223,74 @@ class AuthenticationTests(TestCase):
             primary=True,
         )
 
-    def test_login_by_username_and_email(self):
+    def test_token_login_requires_email_and_password(self):
         from rest_framework.authtoken.models import Token
 
-        for credentials in ({"username": self.user.username}, {"email": self.user.email}):
-            client = APIClient()
-            response = client.post(
-                reverse("rest_login"),
-                {
-                    **credentials,
-                    "password": self.password,
-                },
-                format="json",
-            )
-            self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
-            self.assertTrue(Token.objects.filter(user=self.user, key=response.data["key"]).exists())
+        login = reverse("rest_login")
+        response = self.client.post(
+            login, {"username": self.user.username, "password": self.password}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("email", response.data)
+
+        response = self.client.post(
+            login, {"email": self.user.email.upper(), "password": self.password}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertTrue(Token.objects.filter(user=self.user, key=response.data["key"]).exists())
+
+    def test_account_api_does_not_accept_http_basic_credentials(self):
+        credentials = b64encode(f"{self.user.username}:{self.password}".encode()).decode()
+        self.client.credentials(HTTP_AUTHORIZATION=f"Basic {credentials}")
+        response = self.client.get(reverse("user-detail", args=[self.user.pk]))
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_allauth_login_uses_email(self):
+        url = reverse("account_login")
+        response = self.client.post(url, {"login": self.user.username, "password": self.password})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+        response = self.client.post(url, {"login": self.user.email, "password": self.password})
+        self.assertEqual(response.status_code, status.HTTP_302_FOUND)
+        self.assertEqual(self.client.session["_auth_user_id"], str(self.user.pk))
+
+    def test_admin_login_requires_staff_email_and_password(self):
+        url = reverse("admin:login")
+        self.assertContains(self.client.get(url), 'type="email"')
+        response = self.client.post(url, {"username": self.user.email, "password": self.password})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+        staff = User.objects.create_superuser(
+            username="staffuser", email="staff@example.com", password=self.password
+        )
+        response = self.client.post(url, {"username": staff.username, "password": self.password})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+        response = self.client.post(url, {"username": staff.email, "password": self.password})
+        self.assertEqual(response.status_code, status.HTTP_302_FOUND)
+        self.assertEqual(self.client.session["_auth_user_id"], str(staff.pk))
+
+    def test_oauth_routes_are_disabled_even_with_a_saved_application(self):
+        existing = SocialApp.objects.create(
+            provider="google", name="Dormant Google integration", client_id="test-client"
+        )
+        existing.sites.add(Site.objects.get_current())
+        self.assertNotContains(self.client.get(reverse("account_login")), "/google/login/")
+        for prefix in ("/api/v1/auth/account/", "/api/v1/auth/"):
+            for route in (
+                "google/login/",
+                "google/login/callback/",
+                "apple/login/",
+                "apple/login/callback/",
+                "3rdparty/signup/",
+            ):
+                with self.subTest(prefix=prefix, route=route):
+                    self.assertEqual(
+                        self.client.get(prefix + route).status_code, status.HTTP_404_NOT_FOUND
+                    )
 
     def test_unverified_login_is_rejected(self):
         self.email.verified = False

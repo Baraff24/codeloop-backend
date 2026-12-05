@@ -95,12 +95,20 @@ class TutorApiTests(TestCase):
         login_url = reverse("browser-login")
         logout_url = reverse("browser-logout")
         session_url = reverse("learning:session-list")
-        credentials = {"username": self.user.username, "password": PASSWORD}
+        credentials = {"email": self.user.email, "password": PASSWORD}
         self.assertEqual(browser.post(login_url, credentials, format="json").status_code, 403)
 
         initial = browser.get(status_url)
         self.assertFalse(initial.data["authenticated"])
         csrf_token = initial.data["csrf_token"]
+        rejected = browser.post(
+            login_url,
+            {"username": self.user.username, "password": PASSWORD},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+        self.assertEqual(rejected.status_code, 400)
+        self.assertIn("email", rejected.data)
         log_in = browser.post(login_url, credentials, format="json", HTTP_X_CSRFTOKEN=csrf_token)
         self.assertEqual(log_in.status_code, 200)
         self.assertTrue(log_in.data["authenticated"])
@@ -124,7 +132,7 @@ class TutorApiTests(TestCase):
         browser = APIClient(enforce_csrf_checks=True)
         response = browser.post(
             reverse("rest_login"),
-            {"username": self.user.username, "password": PASSWORD},
+            {"email": self.user.email, "password": PASSWORD},
             format="json",
         )
         self.assertEqual(response.status_code, 200)

@@ -33,9 +33,8 @@ INSTALLED_APPS = [
     "dj_rest_auth.registration",
     "drf_spectacular",
     "corsheaders",
+    # dj-rest-auth registration imports these models. OAuth providers are unregistered.
     "allauth.socialaccount",
-    "allauth.socialaccount.providers.google",  # Google OAuth2
-    "allauth.socialaccount.providers.apple",  # Apple OAuth2
     "accounts",
     "learning",
     "gamification",
@@ -74,9 +73,8 @@ TEMPLATES = [
 ]
 
 AUTHENTICATION_BACKENDS = [
-    # Needed to log in by username in Django admin, regardless of `allauth`
+    # Preserve the backend used by existing Django sessions. New login forms use email.
     "django.contrib.auth.backends.ModelBackend",
-    # `allauth` specific authentication methods, such as login by e-mail
     "allauth.account.auth_backends.AuthenticationBackend",
 ]
 
@@ -129,9 +127,9 @@ AUTH_PASSWORD_VALIDATORS = [
 REST_FRAMEWORK = {
     "DATETIME_FORMAT": "%d-%m-%Y %H:%M",
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.BasicAuthentication",
-        "rest_framework.authentication.SessionAuthentication",
+        # Keep the HTTP 401 token challenge on the account API.
         "rest_framework.authentication.TokenAuthentication",
+        "rest_framework.authentication.SessionAuthentication",
     ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
@@ -227,7 +225,6 @@ USE_TZ = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-SOCIALACCOUNT_QUERY_EMAIL = True
 ACCOUNT_LOGOUT_ON_GET = False
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
@@ -237,65 +234,12 @@ ACCOUNT_SIGNUP_FIELDS = ["username*", "email*", "password1*", "password2*"]
 ACCOUNT_EMAIL_VERIFICATION = "mandatory"
 # Legacy REST authentication returns tokens. Browser sessions use the CSRF-protected session API.
 REST_AUTH = {"SESSION_LOGIN": False}
-ACCOUNT_LOGIN_METHODS = {"username", "email"}
+ACCOUNT_LOGIN_METHODS = {"email"}
 # redirect to the login page in case of authentication failure
 ACCOUNT_EMAIL_CONFIRMATION_EXPIRE_DAYS = 1
 ACCOUNT_CONFIRM_EMAIL_ON_GET = True
 LOGIN_URL = config("LOGIN_URL", default="account_login")
 LOGIN_REDIRECT_URL = config("LOGIN_REDIRECT_URL", default="swagger-ui")
-
-# Google OAuth2 Credentials
-GOOGLE_CLIENT_ID = config("GOOGLE_CLIENT_ID", default="")
-GOOGLE_CLIENT_SECRET = config("GOOGLE_CLIENT_SECRET", default="")
-
-# Apple OAuth2 Credentials
-APPLE_CLIENT_ID = config("APPLE_CLIENT_ID", default="")
-APPLE_CLIENT_SECRET = config("APPLE_CLIENT_SECRET", default="")
-APPLE_KEY = config("APPLE_KEY", default="")
-APPLE_CERTIFICATE_KEY = config("APPLE_CERTIFICATE_KEY", default="").replace("\\n", "\n")
-
-SOCIALACCOUNT_PROVIDERS = {
-    # Create a Google OAuth2 application at https://console.developers.google.com/
-    "google": {
-        # For each OAuth based provider, either add a ``SocialApp``
-        # (``socialaccount`` app) containing the required client
-        # credentials, or list them here:
-        **(
-            {"APP": {"client_id": GOOGLE_CLIENT_ID, "secret": GOOGLE_CLIENT_SECRET, "key": ""}}
-            if GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET
-            else {}
-        ),
-        # These are provider-specific settings that can only be
-        # listed here:
-        "SCOPE": [
-            "profile",
-            "email",
-        ],
-        "AUTH_PARAMS": {
-            "access_type": "online",
-        },
-    },
-    "apple": {
-        **(
-            {
-                "APP": {
-                    # Your service identifier.
-                    "client_id": APPLE_CLIENT_ID,
-                    # The Key ID (visible in the "View Key Details" page).
-                    "secret": APPLE_CLIENT_SECRET,
-                    # Member ID/App ID Prefix -- you can find it below your name
-                    # at the top right corner of the page, or it’s your App ID
-                    # Prefix in your App ID.
-                    "key": APPLE_KEY,
-                    # The certificate you downloaded when generating the key.
-                    "certificate_key": APPLE_CERTIFICATE_KEY,
-                }
-            }
-            if APPLE_CLIENT_ID and APPLE_CLIENT_SECRET and APPLE_KEY and APPLE_CERTIFICATE_KEY
-            else {}
-        ),
-    },
-}
 
 # Shared storage paths match the volumes served by Caddy.
 MEDIA_URL = "/media/"

@@ -2,6 +2,7 @@ from accounts.session_api import (
     BrowserSessionLoginAPI,
     BrowserSessionLogoutAPI,
     BrowserSessionStatusAPI,
+    EmailTokenLoginAPI,
 )
 from dj_rest_auth.registration.views import (
     ConfirmEmailView,
@@ -9,7 +10,7 @@ from dj_rest_auth.registration.views import (
     ResendEmailVerificationView,
     VerifyEmailView,
 )
-from dj_rest_auth.views import LoginView, LogoutView, PasswordResetConfirmView, PasswordResetView
+from dj_rest_auth.views import LogoutView, PasswordResetConfirmView, PasswordResetView
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
@@ -33,8 +34,10 @@ urlpatterns = [
                 path("health/ready/", ReadinessAPI.as_view(), name="readiness"),
                 path("auth/session/", BrowserSessionStatusAPI.as_view(), name="browser-session"),
                 path("auth/session/login/", BrowserSessionLoginAPI.as_view(), name="browser-login"),
-                path("auth/session/logout/", BrowserSessionLogoutAPI.as_view(), name="browser-logout"),
-                path("auth/login/", LoginView.as_view(), name="rest_login"),
+                path(
+                    "auth/session/logout/", BrowserSessionLogoutAPI.as_view(), name="browser-logout"
+                ),
+                path("auth/login/", EmailTokenLoginAPI.as_view(), name="rest_login"),
                 # URLs that require a user to be logged in with a valid session / token.
                 path("auth/logout/", LogoutView.as_view(), name="rest_logout"),
                 # Registration endpoints
@@ -63,9 +66,12 @@ urlpatterns = [
                     name="password_reset_confirm",
                 ),
                 # HTML account flows have their own prefix to avoid the REST login route.
-                path("auth/account/", include("allauth.urls")),
-                # Preserve old callback paths while reversing new links to the account prefix.
-                path("auth/", include(("allauth.urls", "allauth"), namespace="legacy_allauth")),
+                path("auth/account/", include("allauth.account.urls")),
+                # Keep the legacy email confirmation and password reset routes available.
+                path(
+                    "auth/",
+                    include(("allauth.account.urls", "allauth"), namespace="legacy_allauth"),
+                ),
                 # Accounts endpoints
                 path("accounts/", include("accounts.urls")),
                 path("learning/", include("learning.urls")),

@@ -1,6 +1,15 @@
+from dj_rest_auth.serializers import LoginSerializer
 from rest_framework import serializers
 
 from .models import User
+
+
+class EmailLoginSerializer(LoginSerializer):
+    username = None
+    email = serializers.EmailField()
+    password = serializers.CharField(
+        trim_whitespace=False, write_only=True, style={"input_type": "password"}
+    )
 
 
 class UserSerializer(serializers.ModelSerializer):

@@ -9,15 +9,22 @@ All paths below start with `/api/v1/`. The running application serves the OpenAP
 ## Authenticate with a browser session
 
 1. Call `GET /auth/session/` to receive the CSRF cookie and a masked `csrf_token`.
-2. Call `POST /auth/session/login/` with a `username` or `email` and `password`. Include the
+2. Call `POST /auth/session/login/` with `email` and `password`. Include the
    cookie and put `csrf_token` in the `X-CSRFToken` header.
 3. Keep the session cookie and use the fresh token returned at login for writes. Call
    `POST /auth/session/logout/` with that header to end the session. A successful logout
    returns HTTP 204.
 
+```json
+{
+  "email": "demo@codeloop.example",
+  "password": "<your-demo-password>"
+}
+```
+
 Use the same public origin for the browser and the API, or send relative URLs through a local
 frontend proxy during development. Tutor routes require an active, verified account. The
-inherited `POST /auth/login/` endpoint serves token-based clients of the account API.
+inherited `POST /auth/login/` endpoint exchanges an email and password for an account API token.
 
 ## Endpoint reference
 
@@ -99,7 +106,7 @@ Tutor requests accept JSON bodies up to 32 KiB. Answers must be nonblank strings
 ## Demo walkthrough
 
 1. [Start the stack and seed the demo account](../README.md#run-locally). Sign in as
-   `codeloop-demo` through the browser session endpoints.
+   `demo@codeloop.example` through the browser session endpoints.
 2. Open a session with `{"topic":"python-basics"}` and fetch its next exercise. With a fresh
    learner, the first exercise is **01. Arithmetic order**.
 3. Submit option `a` three times using three separate submission keys. Each response records

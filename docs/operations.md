@@ -101,13 +101,10 @@ docker compose -f docker-compose.prod.yml exec app python manage.py check --depl
 Registration requires email verification. The existing account API's profile-completion
 endpoint uses first name, last name, telephone and gender. Account detail requests require a
 completed profile, and user listing is reserved for superusers. The allauth browser account pages
-live under `/api/v1/auth/account/`. Configure Google or Apple either with environment values or
-an admin SocialApp record. Apple uses `APPLE_CERTIFICATE_KEY` with literal `\n` between PEM
-lines. Use the account prefix for new OAuth callbacks and configure the redirect URLs with the
-provider. The console email backend is sufficient for local verification links.
-`LOGIN_URL` and `LOGIN_REDIRECT_URL` control the HTML account flow. The template retains
-legacy OAuth callback paths under `/api/v1/auth/`. Configure new apps under the account prefix.
-The password reset email links to the allauth browser page.
+live under `/api/v1/auth/account/`. Login uses an email address and password across the browser
+API, account pages and Django admin. Google OAuth is paused. The console email backend is
+sufficient for local verification links. `LOGIN_URL` and `LOGIN_REDIRECT_URL` control the HTML
+account flow. The password reset email links to the allauth browser page.
 
 Back up PostgreSQL and media before an existing deployment upgrade. A PostgreSQL 16 template
 deployment requires a logical dump and restore into a fresh PostgreSQL 18 volume. The original
