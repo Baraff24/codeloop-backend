@@ -6,14 +6,21 @@ All paths below start with `/api/v1/`. The running application serves the OpenAP
 [`/api/v1/schema/`](http://localhost:8000/api/v1/schema/) and
 [Swagger UI](http://localhost:8000/api/v1/schema/swagger-ui/).
 
-## Authenticate with a browser session
+## Authenticate with JWT
 
-1. Call `GET /auth/session/` to receive the CSRF cookie and a masked `csrf_token`.
-2. Call `POST /auth/session/login/` with `email` and `password`. Include the
-   cookie and put `csrf_token` in the `X-CSRFToken` header.
-3. Keep the session cookie and use the fresh token returned at login for writes. Call
-   `POST /auth/session/logout/` with that header to end the session. A successful logout
-   returns HTTP 204.
+1. Call `GET /auth/jwt/csrf/` to receive the CSRF cookie and a masked `csrf_token`.
+2. Call `POST /auth/jwt/login/` with `email` and `password`. Include the
+   cookies and send the masked token in `X-CSRFToken`. The response contains an `access`
+   JWT, a `session_id`, the user and a fresh `csrf_token`.
+3. Send `Authorization: Bearer <access>` on every tutor request. Access tokens last up to
+   five minutes. Keep the token in memory.
+4. Call `POST /auth/jwt/refresh/` on reload or when an access token expires. Send the
+   CSRF header and let the browser send the `codeloop_refresh` cookie. It is HttpOnly,
+   scoped to `/api/v1/auth/jwt/`, and Secure in production. Each successful refresh
+   replaces the cookie and invalidates the previous refresh token. Sign in again after
+   the seven-day lifetime measured from login.
+5. Call `POST /auth/jwt/logout/` with the CSRF header and cookies. It returns HTTP 204
+   and revokes the browser's JWT session, including previously issued access tokens.
 
 ```json
 {
@@ -24,15 +31,16 @@ All paths below start with `/api/v1/`. The running application serves the OpenAP
 
 Use the same public origin for the browser and the API, or send relative URLs through a local
 frontend proxy during development. Tutor routes require an active, verified account. The
-inherited `POST /auth/login/` endpoint exchanges an email and password for an account API token.
+inherited `POST /auth/login/` still serves legacy clients of the separate account API.
 
 ## Endpoint reference
 
 | Method and path | Success | Inputs and behavior |
 | --- | --- | --- |
-| `GET /auth/session/` | 200 | Returns `authenticated` and a masked `csrf_token` |
-| `POST /auth/session/login/` | 200 | Starts a browser session and rotates the CSRF token |
-| `POST /auth/session/logout/` | 204 | Ends the browser session |
+| `GET /auth/jwt/csrf/` | 200 | Sets the CSRF cookie and returns a masked `csrf_token` |
+| `POST /auth/jwt/login/` | 200 | Issues a JWT pair and rotates the CSRF token |
+| `POST /auth/jwt/refresh/` | 200 | Rotates the refresh cookie and issues a new access JWT |
+| `POST /auth/jwt/logout/` | 204 | Revokes the JWT session and clears the refresh cookie |
 | `GET /learning/exercises/` | 200 | Lists active exercises, filtered by optional `topic` and `difficulty` |
 | `GET /learning/exercises/{id}/` | 200 | Returns a single active exercise with public options |
 | `POST /learning/sessions/` | 201 | Opens a session with an optional `topic` and the learner's initial difficulty |
@@ -96,7 +104,8 @@ identifies the event that requires [operator intervention](operations.md#recover
 | Status | Meaning |
 | --- | --- |
 | 400 | Invalid JSON, unsupported fields, invalid answer input or malformed filters |
-| 403 | Missing or invalid session or CSRF token, or an account that fails tutor access checks |
+| 401 | Missing, invalid, expired or revoked JWT |
+| 403 | Missing or invalid CSRF token, or an account that fails tutor access checks |
 | 404 | Unknown, unavailable or out-of-scope exercise, session or event |
 | 409 | Idempotency-key conflict, or a request that requires an active session after it closed |
 
@@ -106,7 +115,7 @@ Tutor requests accept JSON bodies up to 32 KiB. Answers must be nonblank strings
 ## Demo walkthrough
 
 1. [Start the stack and seed the demo account](../README.md#run-locally). Sign in as
-   `demo@codeloop.example` through the browser session endpoints.
+   `demo@codeloop.example` through the JWT endpoints.
 2. Open a session with `{"topic":"python-basics"}` and fetch its next exercise. With a fresh
    learner, the first exercise is **01. Arithmetic order**.
 3. Submit option `a` three times using three separate submission keys. Each response records

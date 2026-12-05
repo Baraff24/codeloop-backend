@@ -1,7 +1,8 @@
 from accounts.session_api import (
-    BrowserSessionLoginAPI,
-    BrowserSessionLogoutAPI,
-    BrowserSessionStatusAPI,
+    BrowserCSRFAPI,
+    BrowserJWTLoginAPI,
+    BrowserJWTLogoutAPI,
+    BrowserJWTRefreshAPI,
     EmailTokenLoginAPI,
 )
 from dj_rest_auth.registration.views import (
@@ -32,11 +33,10 @@ urlpatterns = [
                     name="swagger-ui",
                 ),
                 path("health/ready/", ReadinessAPI.as_view(), name="readiness"),
-                path("auth/session/", BrowserSessionStatusAPI.as_view(), name="browser-session"),
-                path("auth/session/login/", BrowserSessionLoginAPI.as_view(), name="browser-login"),
-                path(
-                    "auth/session/logout/", BrowserSessionLogoutAPI.as_view(), name="browser-logout"
-                ),
+                path("auth/jwt/csrf/", BrowserCSRFAPI.as_view(), name="browser-csrf"),
+                path("auth/jwt/login/", BrowserJWTLoginAPI.as_view(), name="browser-login"),
+                path("auth/jwt/refresh/", BrowserJWTRefreshAPI.as_view(), name="browser-refresh"),
+                path("auth/jwt/logout/", BrowserJWTLogoutAPI.as_view(), name="browser-logout"),
                 path("auth/login/", EmailTokenLoginAPI.as_view(), name="rest_login"),
                 # URLs that require a user to be logged in with a valid session / token.
                 path("auth/logout/", LogoutView.as_view(), name="rest_logout"),

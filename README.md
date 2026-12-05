@@ -8,7 +8,7 @@ the event API.
 | Start here | What you will find |
 | --- | --- |
 | [Architecture](docs/architecture.md) | Module boundaries, the attempt lifecycle, data guarantees and adaptation rules |
-| [Browser API](docs/api.md) | Session authentication, endpoint contracts and an end-to-end demo |
+| [Browser API](docs/api.md) | JWT authentication, endpoint contracts and an end-to-end demo |
 | [Operations](docs/operations.md) | Exercise authoring, configuration, deployment and event recovery |
 
 ## Run locally

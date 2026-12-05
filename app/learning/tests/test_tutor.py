@@ -89,46 +89,111 @@ class TutorApiTests(TestCase):
     def request_hint(self, payload):
         return self.client.post(reverse("telemetry:event-list"), payload, format="json")
 
-    def test_browser_login_logout_and_writes_require_csrf(self):
+    def login_browser(self, browser):
+        csrf = browser.get(reverse("browser-csrf")).data["csrf_token"]
+        return browser.post(
+            reverse("browser-login"),
+            {"email": self.user.email, "password": PASSWORD},
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf,
+        )
+
+    @override_settings(SESSION_COOKIE_SECURE=True)
+    def test_cookie_operations_require_csrf_and_tutor_writes_require_bearer(self):
         browser = APIClient(enforce_csrf_checks=True)
-        status_url = reverse("browser-session")
         login_url = reverse("browser-login")
+        refresh_url = reverse("browser-refresh")
         logout_url = reverse("browser-logout")
         session_url = reverse("learning:session-list")
         credentials = {"email": self.user.email, "password": PASSWORD}
         self.assertEqual(browser.post(login_url, credentials, format="json").status_code, 403)
 
-        initial = browser.get(status_url)
-        self.assertFalse(initial.data["authenticated"])
-        csrf_token = initial.data["csrf_token"]
+        csrf = browser.get(reverse("browser-csrf")).data["csrf_token"]
         rejected = browser.post(
             login_url,
             {"username": self.user.username, "password": PASSWORD},
             format="json",
-            HTTP_X_CSRFTOKEN=csrf_token,
+            HTTP_X_CSRFTOKEN=csrf,
         )
         self.assertEqual(rejected.status_code, 400)
         self.assertIn("email", rejected.data)
-        log_in = browser.post(login_url, credentials, format="json", HTTP_X_CSRFTOKEN=csrf_token)
-        self.assertEqual(log_in.status_code, 200)
-        self.assertTrue(log_in.data["authenticated"])
-        self.assertNotIn("key", log_in.data)
-        self.assertIn("HttpOnly", str(log_in.cookies["sessionid"]))
-        current = log_in.data["csrf_token"]
-        self.assertEqual(browser.post(session_url, {}, format="json").status_code, 403)
-        self.assertEqual(
-            browser.post(
-                session_url, {"topic": TOPIC}, format="json", HTTP_X_CSRFTOKEN=current
-            ).status_code,
-            201,
-        )
-        self.assertEqual(browser.get(logout_url).status_code, 405)
+        login = self.login_browser(browser)
+        self.assertEqual(login.status_code, 200, login.data)
+        self.assertNotIn("refresh", login.data)
+        self.assertNotIn("sessionid", login.cookies)
+        self.assertEqual(login.data["user"]["username"], self.user.username)
+        self.assertTrue(login.cookies["codeloop_refresh"]["httponly"])
+        self.assertTrue(login.cookies["codeloop_refresh"]["secure"])
+        self.assertEqual(login.cookies["codeloop_refresh"]["samesite"], "Lax")
+        self.assertEqual(login.cookies["codeloop_refresh"]["path"], "/api/v1/auth/jwt/")
+        self.assertEqual(browser.post(refresh_url).status_code, 403)
         self.assertEqual(browser.post(logout_url).status_code, 403)
-        self.assertEqual(browser.post(logout_url, HTTP_X_CSRFTOKEN=current).status_code, 204)
-        self.assertFalse(browser.get(status_url).data["authenticated"])
-        self.assertEqual(browser.get(session_url).status_code, 403)
+        self.assertEqual(browser.post(session_url, {}, format="json").status_code, 401)
 
-    def test_legacy_token_login_does_not_issue_a_browser_session(self):
+        browser.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
+        self.assertEqual(
+            browser.post(session_url, {"topic": TOPIC}, format="json").status_code, 201
+        )
+
+    def test_refresh_rotates_and_logout_revokes_the_whole_sign_in(self):
+        browser = APIClient(enforce_csrf_checks=True)
+        login = self.login_browser(browser)
+        csrf = login.data["csrf_token"]
+        refresh_url = reverse("browser-refresh")
+        logout_url = reverse("browser-logout")
+        tutor_url = reverse("learning:session-list")
+        original_refresh = login.cookies["codeloop_refresh"].value
+        refresh = browser.post(refresh_url, HTTP_X_CSRFTOKEN=csrf)
+        self.assertEqual(refresh.status_code, 200, refresh.data)
+        self.assertEqual(refresh.data["session_id"], login.data["session_id"])
+        self.assertNotEqual(refresh.cookies["codeloop_refresh"].value, original_refresh)
+
+        replay = APIClient(enforce_csrf_checks=True)
+        replay.cookies["codeloop_refresh"] = original_refresh
+        replay_csrf = replay.get(reverse("browser-csrf")).data["csrf_token"]
+        rejected = replay.post(refresh_url, HTTP_X_CSRFTOKEN=replay_csrf)
+        self.assertEqual(rejected.status_code, 401)
+        self.assertNotIn("codeloop_refresh", rejected.cookies)
+        replay.credentials(HTTP_AUTHORIZATION=f"Bearer {original_refresh}")
+        self.assertEqual(replay.get(tutor_url).status_code, 401)
+
+        logout = browser.post(logout_url, HTTP_X_CSRFTOKEN=refresh.data["csrf_token"])
+        self.assertEqual(logout.status_code, 204)
+        self.assertEqual(logout.cookies["codeloop_refresh"]["max-age"], 0)
+        self.assertEqual(browser.post(refresh_url, HTTP_X_CSRFTOKEN=csrf).status_code, 401)
+        for access in (login.data["access"], refresh.data["access"]):
+            browser.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
+            self.assertEqual(browser.get(tutor_url).status_code, 401)
+
+    def test_jwt_expiry_and_password_changes(self):
+        from accounts.jwt_auth import ACCESS_AUDIENCE, issue_token
+        from accounts.models import JWTSession
+
+        browser = APIClient(enforce_csrf_checks=True)
+        login = self.login_browser(browser)
+        session = JWTSession.objects.get(pk=login.data["session_id"])
+        now = timezone.now()
+        expired = issue_token(
+            session,
+            ACCESS_AUDIENCE,
+            now - timedelta(minutes=2),
+            now - timedelta(minutes=1),
+            uuid4(),
+        )
+        tutor_url = reverse("learning:session-list")
+        browser.credentials(HTTP_AUTHORIZATION=f"Bearer {expired}")
+        self.assertEqual(browser.get(tutor_url).status_code, 401)
+
+        self.user.set_password("A-new-password-for-the-test")
+        self.user.save(update_fields=["password"])
+        browser.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
+        self.assertEqual(browser.get(tutor_url).status_code, 401)
+        refresh = browser.post(
+            reverse("browser-refresh"), HTTP_X_CSRFTOKEN=login.data["csrf_token"]
+        )
+        self.assertEqual(refresh.status_code, 401)
+
+    def test_legacy_token_login_does_not_authorize_tutor_endpoints(self):
         browser = APIClient(enforce_csrf_checks=True)
         response = browser.post(
             reverse("rest_login"),
@@ -136,20 +201,25 @@ class TutorApiTests(TestCase):
             format="json",
         )
         self.assertEqual(response.status_code, 200)
-        self.assertIn("key", response.data)
         self.assertNotIn("sessionid", response.cookies)
-        self.assertFalse(browser.get(reverse("browser-session")).data["authenticated"])
+        self.assertNotIn("codeloop_refresh", response.cookies)
+        browser.credentials(HTTP_AUTHORIZATION=f"Token {response.data['key']}")
+        url = reverse("learning:exercise-list")
+        self.assertEqual(browser.get(url).status_code, 401)
+        browser.credentials()
+        browser.force_login(self.user)
+        self.assertEqual(browser.get(url).status_code, 401)
 
-    def test_unverified_users_and_token_only_clients_cannot_use_tutor(self):
+    def test_unverified_users_lose_tutor_access_and_cannot_refresh(self):
+        browser = APIClient(enforce_csrf_checks=True)
+        login = self.login_browser(browser)
         EmailAddress.objects.filter(user=self.user).update(verified=False)
-        self.assertEqual(self.client.get(reverse("learning:exercise-list")).status_code, 403)
-
-        from rest_framework.authtoken.models import Token
-
-        token = Token.objects.create(user=self.other)
-        browser = APIClient()
-        browser.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        browser.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
         self.assertEqual(browser.get(reverse("learning:exercise-list")).status_code, 403)
+        refresh = browser.post(
+            reverse("browser-refresh"), HTTP_X_CSRFTOKEN=login.data["csrf_token"]
+        )
+        self.assertEqual(refresh.status_code, 401)
 
     def test_catalogue_and_next_exercise_hide_solutions_and_hints(self):
         exercise("Other topic", topic="javascript")

@@ -80,6 +80,7 @@ Use [`.env.example`](../.env.example) as the starting configuration for each env
 | Setting | Purpose |
 | --- | --- |
 | `SECRET_KEY`, `DB_*` | Django signing key and PostgreSQL credentials and address |
+| `CODELOOP_JWT_SIGNING_KEY` | Optional independent signing secret for browser JWTs. When empty, the service derives a JWT key from `SECRET_KEY`. |
 | `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND` | Redis endpoints for Celery |
 | `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `DJANGO_CORS_ALLOWED_ORIGINS` | Allowed hosts and comma-separated browser origins |
 | `DOMAIN`, `CADDY_EMAIL` | Public hostname and certificate contact for Caddy |
@@ -97,6 +98,9 @@ persistence in the production configuration.
 docker compose -f docker-compose.prod.yml up --build -d
 docker compose -f docker-compose.prod.yml exec app python manage.py check --deploy
 ```
+
+Run the Django migrations before switching the frontend to JWT. Browser users sign in again
+to obtain a JWT session. Celery Beat removes expired JWT sessions daily.
 
 Registration requires email verification. The existing account API's profile-completion
 endpoint uses first name, last name, telephone and gender. Account detail requests require a

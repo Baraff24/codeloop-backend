@@ -129,6 +129,7 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         # Keep the HTTP 401 token challenge on the account API.
         "rest_framework.authentication.TokenAuthentication",
+        "accounts.jwt_auth.JWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
@@ -232,8 +233,9 @@ CSRF_COOKIE_SAMESITE = "Lax"
 ACCOUNT_UNIQUE_EMAIL = True
 ACCOUNT_SIGNUP_FIELDS = ["username*", "email*", "password1*", "password2*"]
 ACCOUNT_EMAIL_VERIFICATION = "mandatory"
-# Legacy REST authentication returns tokens. Browser sessions use the CSRF-protected session API.
+# Keep the legacy account API token flow available for its existing clients.
 REST_AUTH = {"SESSION_LOGIN": False}
+CODELOOP_JWT_SIGNING_KEY = config("CODELOOP_JWT_SIGNING_KEY", default="")
 ACCOUNT_LOGIN_METHODS = {"email"}
 # redirect to the login page in case of authentication failure
 ACCOUNT_EMAIL_CONFIRMATION_EXPIRE_DAYS = 1
@@ -256,6 +258,10 @@ CELERY_BROKER_TRANSPORT_OPTIONS = {
     "retry_on_timeout": False,
 }
 CELERY_BEAT_SCHEDULE = {
+    "remove-expired-jwt-sessions": {
+        "task": "celery_tasks.tasks.remove_expired_jwt_sessions",
+        "schedule": 86400.0,
+    },
     "recover-pending-learning-events": {
         "task": "adaptation.tasks.recover_pending_events",
         "schedule": 10.0,

@@ -1,12 +1,12 @@
 from collections.abc import Mapping
 from io import BytesIO
 
+from accounts.jwt_auth import JWTAuthentication
 from accounts.permissions import IsActiveAndVerified
 from django.http import Http404
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from rest_framework import serializers
-from rest_framework.authentication import SessionAuthentication
 from rest_framework.exceptions import APIException, ParseError, ValidationError
 from rest_framework.generics import GenericAPIView
 from rest_framework.pagination import PageNumberPagination
@@ -44,7 +44,7 @@ class TutorPagination(PageNumberPagination):
 
 
 class TutorAccess:
-    authentication_classes = [SessionAuthentication]
+    authentication_classes = [JWTAuthentication]
     permission_classes = [IsAuthenticated, IsActiveAndVerified]
     pagination_class = TutorPagination
     parser_classes = [TutorJSONParser]

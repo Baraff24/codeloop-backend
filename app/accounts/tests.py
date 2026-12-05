@@ -1,10 +1,11 @@
 from base64 import b64encode
+from urllib.parse import urlsplit
 
 from allauth.account.models import EmailAddress
 from allauth.socialaccount.models import SocialApp
 from django.contrib.sites.models import Site
 from django.test import TestCase
-from django.urls import reverse
+from django.urls import Resolver404, resolve, reverse
 from rest_framework import status
 from rest_framework.test import APIClient
 
@@ -206,6 +207,20 @@ class AccountPermissionTests(UserFixtureMixin, TestCase):
         self.assertFalse(self.user.is_active)
 
 
+def find_email_link(body, url_name):
+    for word in body.split():
+        if not word.startswith(("http://", "https://")):
+            continue
+        path = urlsplit(word).path
+        try:
+            match = resolve(path)
+        except Resolver404:
+            continue
+        if match.url_name == url_name:
+            return path, match.kwargs
+    raise AssertionError(f"No {url_name!r} link was found in the email.")
+
+
 class AuthenticationTests(TestCase):
     def setUp(self):
         self.client = APIClient()
@@ -318,7 +333,6 @@ class AuthenticationTests(TestCase):
         self.assertEqual(self.client.get(url).status_code, status.HTTP_401_UNAUTHORIZED)
 
     def test_registration_email_verification_and_login(self):
-        from allauth.account.models import EmailConfirmationHMAC
         from django.core import mail
 
         response = self.client.post(
@@ -335,9 +349,8 @@ class AuthenticationTests(TestCase):
         email = EmailAddress.objects.get(email="new@example.com")
         self.assertFalse(email.verified)
         self.assertEqual(len(mail.outbox), 1)
-        key = EmailConfirmationHMAC(email).key
-        confirmation_url = reverse("account_confirm_email", args=[key])
-        self.assertIn(confirmation_url, mail.outbox[0].body)
+        confirmation_url, params = find_email_link(mail.outbox[0].body, "account_confirm_email")
+        key = params["key"]
         self.assertTrue(mail.outbox[0].alternatives)
         self.assertIn(confirmation_url, mail.outbox[0].alternatives[0].content)
         response = self.client.post(reverse("verify_email"), {"key": key}, format="json")
@@ -355,8 +368,6 @@ class AuthenticationTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
 
     def test_password_reset_email_and_confirmation(self):
-        from allauth.account.forms import default_token_generator
-        from allauth.account.utils import user_pk_to_url_str
         from django.core import mail
 
         response = self.client.post(
@@ -368,10 +379,9 @@ class AuthenticationTests(TestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
         self.assertEqual(len(mail.outbox), 1)
-        uid = user_pk_to_url_str(self.user)
-        token = default_token_generator.make_token(self.user)
-        url = reverse("password_reset_confirm", args=[uid, token])
-        self.assertIn(url, mail.outbox[0].body)
+        url, params = find_email_link(mail.outbox[0].body, "password_reset_confirm")
+        uid = params["uidb64"]
+        token = params["token"]
         browser_url = reverse(
             "account_reset_password_from_key", kwargs={"uidb36": uid, "key": token}
         )

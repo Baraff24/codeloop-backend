@@ -11,7 +11,7 @@ database schema.
 
 | Module | Responsibility |
 | --- | --- |
-| [`accounts`](../app/accounts/) | Verified accounts, Django sessions and browser CSRF protection |
+| [`accounts`](../app/accounts/) | Verified accounts, browser JWTs with refresh rotation, and CSRF protection |
 | [`learning`](../app/learning/) | Exercise content, sessions, answer evaluation and next-exercise selection |
 | [`gamification`](../app/gamification/) | First completions and the XP ledger |
 | [`telemetry`](../app/telemetry/) | Ordered learning events, idempotent hint requests and dispatch after commit |

@@ -5,6 +5,10 @@ from rest_framework.permissions import BasePermission
 from .constants import COMPLETE
 
 
+def has_verified_email(user):
+    return EmailAddress.objects.filter(user=user, verified=True).exists()
+
+
 class IsActiveAndVerified(BasePermission):
     """
     Permission class that checks if the user is authenticated, active,
@@ -18,7 +22,7 @@ class IsActiveAndVerified(BasePermission):
             # Return a PermissionDenied exception if the user is not authenticated or active
             raise PermissionDenied("Your account is not active or authenticated.")
 
-        if not EmailAddress.objects.filter(user=user, verified=True).exists():
+        if not has_verified_email(user):
             # Return a PermissionDenied exception if the user's email is not verified
             raise PermissionDenied("Your email is not verified.")
 
