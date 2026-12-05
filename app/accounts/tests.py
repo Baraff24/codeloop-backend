@@ -8,6 +8,7 @@ from django.test import TestCase
 from django.urls import Resolver404, resolve, reverse
 from rest_framework import status
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import AccessToken
 
 from .constants import COMPLETE, PENDING_COMPLETE_DATA
 from .models import User
@@ -238,9 +239,7 @@ class AuthenticationTests(TestCase):
             primary=True,
         )
 
-    def test_token_login_requires_email_and_password(self):
-        from rest_framework.authtoken.models import Token
-
+    def test_jwt_login_requires_email_and_password(self):
         login = reverse("rest_login")
         response = self.client.post(
             login, {"username": self.user.username, "password": self.password}, format="json"
@@ -252,7 +251,7 @@ class AuthenticationTests(TestCase):
             login, {"email": self.user.email.upper(), "password": self.password}, format="json"
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
-        self.assertTrue(Token.objects.filter(user=self.user, key=response.data["key"]).exists())
+        self.assertEqual(AccessToken(response.data["access"])["user_id"], str(self.user.pk))
 
     def test_account_api_does_not_accept_http_basic_credentials(self):
         credentials = b64encode(f"{self.user.username}:{self.password}".encode()).decode()
@@ -320,17 +319,19 @@ class AuthenticationTests(TestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
-    def test_token_access_and_logout(self):
-        from rest_framework.authtoken.models import Token
-
-        token = Token.objects.create(user=self.user)
-        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+    def test_account_api_accepts_the_same_jwt_as_the_tutor(self):
+        login = self.client.post(
+            reverse("rest_login"),
+            {"email": self.user.email, "password": self.password},
+            format="json",
+        )
+        self.assertEqual(login.status_code, status.HTTP_200_OK, login.data)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
         url = reverse("user-detail", args=[self.user.pk])
         self.assertEqual(self.client.get(url).status_code, status.HTTP_200_OK)
-        response = self.client.post(reverse("rest_logout"))
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertFalse(Token.objects.filter(pk=token.pk).exists())
-        self.assertEqual(self.client.get(url).status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(
+            self.client.get(reverse("learning:session-list")).status_code, status.HTTP_200_OK
+        )
 
     def test_registration_email_verification_and_login(self):
         from django.core import mail

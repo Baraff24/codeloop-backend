@@ -1,8 +1,18 @@
+from collections.abc import Mapping
+
 from rest_framework import serializers
 from telemetry.models import EventStatus
 
-from .api import StrictSerializer
 from .models import Attempt, Exercise, LearningSession
+
+
+class StrictSerializer(serializers.Serializer):
+    def to_internal_value(self, data):
+        if isinstance(data, Mapping):
+            extra = sorted(set(data) - self.fields.keys())
+            if extra:
+                raise serializers.ValidationError({"unknown_fields": extra})
+        return super().to_internal_value(data)
 
 
 class ExerciseOptionSerializer(serializers.Serializer):

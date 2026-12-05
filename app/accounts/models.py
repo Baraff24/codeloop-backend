@@ -1,6 +1,3 @@
-from uuid import uuid4
-
-from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
 
@@ -27,13 +24,3 @@ class User(AbstractUser):
 
     def __str__(self):
         return f"{self.get_full_name() or self.username} - {self.email}"
-
-
-class JWTSession(models.Model):
-    """Server-side state for refresh rotation and immediate revocation."""
-
-    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    refresh_id = models.UUIDField(default=uuid4, editable=False)
-    auth_hash = models.CharField(max_length=64, editable=False)
-    expires_at = models.DateTimeField(db_index=True)

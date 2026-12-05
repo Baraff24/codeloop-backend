@@ -1,9 +1,11 @@
+from core.parsers import TutorJSONParser
+from django.db import transaction
+from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, status
 from rest_framework.response import Response
 
-from .api import TutorAccess, TutorView
-from .models import Exercise, LearningSession
+from .models import Exercise, LearningSession, SessionStatus, StudentProfile
 from .serializers import (
     AttemptCreateSerializer,
     AttemptSerializer,
@@ -13,11 +15,10 @@ from .serializers import (
     SessionCreateSerializer,
     SessionSerializer,
 )
-from .services import AttemptService, ExerciseSelector
-from .sessions import close_session, open_session, require_active
+from .services import get_locked_session, require_active, select_next_exercise, submit_attempt
 
 
-class ExerciseListAPI(TutorAccess, generics.ListAPIView):
+class ExerciseListAPI(generics.ListAPIView):
     serializer_class = ExerciseSerializer
 
     @extend_schema(parameters=[ExerciseFilterSerializer])
@@ -30,39 +31,52 @@ class ExerciseListAPI(TutorAccess, generics.ListAPIView):
         return Exercise.objects.filter(is_active=True, **filters.validated_data)
 
 
-class ExerciseDetailAPI(TutorAccess, generics.RetrieveAPIView):
+class ExerciseDetailAPI(generics.RetrieveAPIView):
     serializer_class = ExerciseSerializer
     queryset = Exercise.objects.filter(is_active=True)
 
 
-class SessionListAPI(TutorAccess, generics.ListAPIView):
+class SessionListAPI(generics.ListAPIView):
+    parser_classes = [TutorJSONParser]
     serializer_class = SessionSerializer
 
     def get_queryset(self):
         return LearningSession.objects.filter(user=self.request.user)
 
     @extend_schema(request=SessionCreateSerializer, responses={201: SessionSerializer})
+    @transaction.atomic
     def post(self, request):
         serializer = SessionCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        session = open_session(request.user, **serializer.validated_data)
+        profile, _ = StudentProfile.objects.get_or_create(user=request.user)
+        session = LearningSession.objects.create(
+            user=request.user,
+            current_difficulty=profile.initial_difficulty,
+            **serializer.validated_data,
+        )
         return Response(SessionSerializer(session).data, status=status.HTTP_201_CREATED)
 
 
-class SessionDetailAPI(TutorAccess, generics.RetrieveAPIView):
+class SessionDetailAPI(generics.RetrieveAPIView):
     serializer_class = SessionSerializer
 
     def get_queryset(self):
         return LearningSession.objects.filter(user=self.request.user)
 
 
-class SessionCloseAPI(TutorView):
+class SessionCloseAPI(generics.GenericAPIView):
     @extend_schema(request=None, responses={200: SessionSerializer, 404: None})
+    @transaction.atomic
     def post(self, request, pk):
-        return Response(SessionSerializer(close_session(request.user, pk)).data)
+        session = get_locked_session(request.user, pk)
+        if session.status == SessionStatus.ACTIVE:
+            session.status = SessionStatus.CLOSED
+            session.ended_at = timezone.now()
+            session.save(update_fields=["status", "ended_at"])
+        return Response(SessionSerializer(session).data)
 
 
-class NextExerciseAPI(TutorView):
+class NextExerciseAPI(generics.GenericAPIView):
     def get_queryset(self):
         return LearningSession.objects.filter(user=self.request.user)
 
@@ -70,16 +84,16 @@ class NextExerciseAPI(TutorView):
     def get(self, request, pk):
         session = self.get_object()
         require_active(session)
-        exercise = ExerciseSelector.select_next(
-            request.user.pk, session.current_difficulty, session.topic
-        )
+        exercise = select_next_exercise(request.user.pk, session.current_difficulty, session.topic)
         result = NextExerciseSerializer(
             {"difficulty": session.current_difficulty, "exercise": exercise}
         )
         return Response(result.data)
 
 
-class AttemptCreateAPI(TutorView):
+class AttemptCreateAPI(generics.GenericAPIView):
+    parser_classes = [TutorJSONParser]
+
     @extend_schema(
         request=AttemptCreateSerializer,
         responses={200: AttemptSerializer, 201: AttemptSerializer, 400: None, 404: None, 409: None},
@@ -87,7 +101,7 @@ class AttemptCreateAPI(TutorView):
     def post(self, request):
         serializer = AttemptCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        attempt, created = AttemptService.submit(request.user, **serializer.validated_data)
+        attempt, created = submit_attempt(request.user, **serializer.validated_data)
         return Response(
             AttemptSerializer(attempt).data,
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,

@@ -1,4 +1,4 @@
-from adaptation.services import AdaptationEngine
+from adaptation.services import requeue_failed
 from django.contrib import admin, messages
 
 from .models import EventStatus, LearningEvent
@@ -40,5 +40,5 @@ class LearningEventAdmin(admin.ModelAdmin):
     )
     def requeue_failed_events(self, request, queryset):
         failed_ids = queryset.filter(status=EventStatus.FAILED).values_list("pk", flat=True)
-        requeued = sum(AdaptationEngine.requeue_failed(event_id) for event_id in list(failed_ids))
+        requeued = sum(requeue_failed(event_id) for event_id in list(failed_ids))
         self.message_user(request, f"Requeued {requeued} failed event(s).", messages.SUCCESS)

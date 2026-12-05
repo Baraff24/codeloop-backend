@@ -1,5 +1,5 @@
 from adaptation.serializers import AdaptationDecisionSerializer
-from learning.api import StrictSerializer
+from learning.serializers import StrictSerializer
 from rest_framework import serializers
 
 from .models import EventKind, EventStatus, LearningEvent

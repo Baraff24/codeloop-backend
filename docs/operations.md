@@ -80,7 +80,7 @@ Use [`.env.example`](../.env.example) as the starting configuration for each env
 | Setting | Purpose |
 | --- | --- |
 | `SECRET_KEY`, `DB_*` | Django signing key and PostgreSQL credentials and address |
-| `CODELOOP_JWT_SIGNING_KEY` | Optional independent signing secret for browser JWTs. When empty, the service derives a JWT key from `SECRET_KEY`. |
+| `CODELOOP_JWT_SIGNING_KEY` | Optional independent signing secret for browser JWTs. When empty, Simple JWT uses Django's `SECRET_KEY`. |
 | `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND` | Redis endpoints for Celery |
 | `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `DJANGO_CORS_ALLOWED_ORIGINS` | Allowed hosts and comma-separated browser origins |
 | `DOMAIN`, `CADDY_EMAIL` | Public hostname and certificate contact for Caddy |
@@ -99,8 +99,9 @@ docker compose -f docker-compose.prod.yml up --build -d
 docker compose -f docker-compose.prod.yml exec app python manage.py check --deploy
 ```
 
-Run the Django migrations before switching the frontend to JWT. Browser users sign in again
-to obtain a JWT session. Celery Beat removes expired JWT sessions daily.
+Run Django migrations before deploying the Simple JWT flow. The migration removes the
+previous custom JWT session table. API clients sign in again for a Simple JWT access token.
+Celery Beat runs Simple JWT's `flushexpiredtokens` command daily.
 
 Registration requires email verification. The existing account API's profile-completion
 endpoint uses first name, last name, telephone and gender. Account detail requests require a
@@ -124,6 +125,7 @@ deletes named volumes, including database data.
 | Python | 3.14.8 |
 | Django / Django REST Framework | 6.1.4 / 3.18.3 |
 | dj-rest-auth / django-allauth | 7.2.0 / 65.19.7 |
+| Simple JWT | 5.5.1 |
 | Celery / Redis server / Redis client | 5.6.3 / 8.10.2 / 6.4.0 |
 | PostgreSQL / Psycopg | 18.6 / 3.3.6 |
 | Gunicorn / Uvicorn / Uvicorn worker | 26.2.0 / 0.54.0 / 0.4.0 |

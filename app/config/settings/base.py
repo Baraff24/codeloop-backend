@@ -1,3 +1,4 @@
+from datetime import timedelta
 from pathlib import Path
 
 from decouple import Csv, config
@@ -25,7 +26,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
-    "rest_framework.authtoken",
+    "rest_framework_simplejwt.token_blacklist",
     "django.contrib.sites",
     "allauth",
     "allauth.account",
@@ -126,12 +127,13 @@ AUTH_PASSWORD_VALIDATORS = [
 
 REST_FRAMEWORK = {
     "DATETIME_FORMAT": "%d-%m-%Y %H:%M",
-    "DEFAULT_AUTHENTICATION_CLASSES": [
-        # Keep the HTTP 401 token challenge on the account API.
-        "rest_framework.authentication.TokenAuthentication",
-        "accounts.jwt_auth.JWTAuthentication",
-        "rest_framework.authentication.SessionAuthentication",
+    "DEFAULT_AUTHENTICATION_CLASSES": ["dj_rest_auth.jwt_auth.JWTCookieAuthentication"],
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.IsAuthenticated",
+        "accounts.permissions.IsActiveAndVerified",
     ],
+    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
+    "PAGE_SIZE": 25,
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
 
@@ -233,9 +235,25 @@ CSRF_COOKIE_SAMESITE = "Lax"
 ACCOUNT_UNIQUE_EMAIL = True
 ACCOUNT_SIGNUP_FIELDS = ["username*", "email*", "password1*", "password2*"]
 ACCOUNT_EMAIL_VERIFICATION = "mandatory"
-# Keep the legacy account API token flow available for its existing clients.
-REST_AUTH = {"SESSION_LOGIN": False}
-CODELOOP_JWT_SIGNING_KEY = config("CODELOOP_JWT_SIGNING_KEY", default="")
+REST_AUTH = {
+    "LOGIN_SERIALIZER": "accounts.serializers.EmailLoginSerializer",
+    "TOKEN_MODEL": None,
+    "SESSION_LOGIN": False,
+    "USE_JWT": True,
+    "JWT_AUTH_REFRESH_COOKIE": "codeloop_jwt_refresh",
+    "JWT_AUTH_REFRESH_COOKIE_PATH": "/api/v1/auth/",
+    "JWT_AUTH_HTTPONLY": True,
+    "JWT_AUTH_SAMESITE": "Lax",
+}
+SIMPLE_JWT = {
+    "SIGNING_KEY": config("CODELOOP_JWT_SIGNING_KEY", default="") or SECRET_KEY,
+    "ISSUER": "codeloop",
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=5),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+    "CHECK_REVOKE_TOKEN": True,
+}
 ACCOUNT_LOGIN_METHODS = {"email"}
 # redirect to the login page in case of authentication failure
 ACCOUNT_EMAIL_CONFIRMATION_EXPIRE_DAYS = 1
@@ -258,8 +276,8 @@ CELERY_BROKER_TRANSPORT_OPTIONS = {
     "retry_on_timeout": False,
 }
 CELERY_BEAT_SCHEDULE = {
-    "remove-expired-jwt-sessions": {
-        "task": "celery_tasks.tasks.remove_expired_jwt_sessions",
+    "flush-expired-tokens": {
+        "task": "celery_tasks.tasks.flush_expired_tokens",
         "schedule": 86400.0,
     },
     "recover-pending-learning-events": {

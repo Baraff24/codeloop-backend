@@ -1,7 +1,10 @@
+from dj_rest_auth.jwt_auth import CookieTokenRefreshSerializer, JWTCookieAuthentication
 from dj_rest_auth.serializers import LoginSerializer
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
 
 from .models import User
+from .permissions import has_verified_email
 
 
 class EmailLoginSerializer(LoginSerializer):
@@ -10,6 +13,16 @@ class EmailLoginSerializer(LoginSerializer):
     password = serializers.CharField(
         trim_whitespace=False, write_only=True, style={"input_type": "password"}
     )
+
+
+class VerifiedEmailTokenRefreshSerializer(CookieTokenRefreshSerializer):
+    def extract_refresh_token(self):
+        token = super().extract_refresh_token()
+        # Reuse Simple JWT's account and password checks before it rotates the refresh token.
+        user = JWTCookieAuthentication().get_user(self.token_class(token))
+        if not has_verified_email(user):
+            raise AuthenticationFailed("Your email is not verified.")
+        return token
 
 
 class UserSerializer(serializers.ModelSerializer):

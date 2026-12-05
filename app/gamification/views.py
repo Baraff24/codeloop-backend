@@ -1,7 +1,6 @@
 from django.db.models import Sum
 from drf_spectacular.utils import extend_schema
-from learning.api import TutorView
-from rest_framework import serializers
+from rest_framework import generics, serializers
 from rest_framework.response import Response
 
 from .models import ExerciseProgress
@@ -25,7 +24,7 @@ class ProgressSerializer(serializers.Serializer):
     results = CompletionSerializer(many=True)
 
 
-class ProgressAPI(TutorView):
+class ProgressAPI(generics.GenericAPIView):
     @extend_schema(responses=ProgressSerializer)
     def get(self, request):
         completions = ExerciseProgress.objects.filter(user=request.user).select_related("exercise")

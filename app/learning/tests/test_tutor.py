@@ -5,7 +5,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from adaptation.models import AdaptationAction, AdaptationDecision
-from adaptation.services import AdaptationEngine, recoverable_heads
+from adaptation.services import process_event, recoverable_heads, requeue_failed
 from adaptation.tasks import process_learning_event
 from allauth.account.models import EmailAddress
 from django.contrib.auth import get_user_model
@@ -17,10 +17,11 @@ from django.urls import reverse
 from django.utils import timezone
 from gamification.models import ExerciseProgress
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import AccessToken
 from telemetry.models import EventKind, EventStatus, LearningEvent
 
 from learning.models import Attempt, Exercise, ExerciseKind, Hint, LearningSession
-from learning.services import AttemptService
+from learning.services import submit_attempt
 
 TOPIC = "python"
 PASSWORD = "test-student-password-318"
@@ -98,7 +99,6 @@ class TutorApiTests(TestCase):
             HTTP_X_CSRFTOKEN=csrf,
         )
 
-    @override_settings(SESSION_COOKIE_SECURE=True)
     def test_cookie_operations_require_csrf_and_tutor_writes_require_bearer(self):
         browser = APIClient(enforce_csrf_checks=True)
         login_url = reverse("browser-login")
@@ -119,13 +119,12 @@ class TutorApiTests(TestCase):
         self.assertIn("email", rejected.data)
         login = self.login_browser(browser)
         self.assertEqual(login.status_code, 200, login.data)
-        self.assertNotIn("refresh", login.data)
+        self.assertEqual(login.data["refresh"], "")
         self.assertNotIn("sessionid", login.cookies)
         self.assertEqual(login.data["user"]["username"], self.user.username)
-        self.assertTrue(login.cookies["codeloop_refresh"]["httponly"])
-        self.assertTrue(login.cookies["codeloop_refresh"]["secure"])
-        self.assertEqual(login.cookies["codeloop_refresh"]["samesite"], "Lax")
-        self.assertEqual(login.cookies["codeloop_refresh"]["path"], "/api/v1/auth/jwt/")
+        self.assertTrue(login.cookies["codeloop_jwt_refresh"]["httponly"])
+        self.assertEqual(login.cookies["codeloop_jwt_refresh"]["samesite"], "Lax")
+        self.assertEqual(login.cookies["codeloop_jwt_refresh"]["path"], "/api/v1/auth/")
         self.assertEqual(browser.post(refresh_url).status_code, 403)
         self.assertEqual(browser.post(logout_url).status_code, 403)
         self.assertEqual(browser.post(session_url, {}, format="json").status_code, 401)
@@ -135,51 +134,48 @@ class TutorApiTests(TestCase):
             browser.post(session_url, {"topic": TOPIC}, format="json").status_code, 201
         )
 
-    def test_refresh_rotates_and_logout_revokes_the_whole_sign_in(self):
+    def test_refresh_rotates_and_logout_blacklists_the_refresh_cookie(self):
         browser = APIClient(enforce_csrf_checks=True)
         login = self.login_browser(browser)
-        csrf = login.data["csrf_token"]
+        csrf = browser.get(reverse("browser-csrf")).data["csrf_token"]
         refresh_url = reverse("browser-refresh")
         logout_url = reverse("browser-logout")
         tutor_url = reverse("learning:session-list")
-        original_refresh = login.cookies["codeloop_refresh"].value
+        original_refresh = login.cookies["codeloop_jwt_refresh"].value
         refresh = browser.post(refresh_url, HTTP_X_CSRFTOKEN=csrf)
         self.assertEqual(refresh.status_code, 200, refresh.data)
-        self.assertEqual(refresh.data["session_id"], login.data["session_id"])
-        self.assertNotEqual(refresh.cookies["codeloop_refresh"].value, original_refresh)
+        self.assertIn("access", refresh.data)
+        self.assertNotIn("refresh", refresh.data)
+        self.assertNotEqual(refresh.cookies["codeloop_jwt_refresh"].value, original_refresh)
 
         replay = APIClient(enforce_csrf_checks=True)
-        replay.cookies["codeloop_refresh"] = original_refresh
+        replay.cookies["codeloop_jwt_refresh"] = original_refresh
         replay_csrf = replay.get(reverse("browser-csrf")).data["csrf_token"]
         rejected = replay.post(refresh_url, HTTP_X_CSRFTOKEN=replay_csrf)
         self.assertEqual(rejected.status_code, 401)
-        self.assertNotIn("codeloop_refresh", rejected.cookies)
+        self.assertNotIn("codeloop_jwt_refresh", rejected.cookies)
         replay.credentials(HTTP_AUTHORIZATION=f"Bearer {original_refresh}")
         self.assertEqual(replay.get(tutor_url).status_code, 401)
 
-        logout = browser.post(logout_url, HTTP_X_CSRFTOKEN=refresh.data["csrf_token"])
-        self.assertEqual(logout.status_code, 204)
-        self.assertEqual(logout.cookies["codeloop_refresh"]["max-age"], 0)
+        current_refresh = refresh.cookies["codeloop_jwt_refresh"].value
+        logout = browser.post(logout_url, HTTP_X_CSRFTOKEN=csrf)
+        self.assertEqual(logout.status_code, 200)
+        self.assertEqual(logout.cookies["codeloop_jwt_refresh"]["max-age"], 0)
         self.assertEqual(browser.post(refresh_url, HTTP_X_CSRFTOKEN=csrf).status_code, 401)
-        for access in (login.data["access"], refresh.data["access"]):
-            browser.credentials(HTTP_AUTHORIZATION=f"Bearer {access}")
-            self.assertEqual(browser.get(tutor_url).status_code, 401)
+
+        replay.credentials()
+        replay.cookies["codeloop_jwt_refresh"] = current_refresh
+        self.assertEqual(replay.post(refresh_url, HTTP_X_CSRFTOKEN=replay_csrf).status_code, 401)
+        # Logout revokes refresh tokens. Issued access tokens expire on their own.
+        browser.credentials(HTTP_AUTHORIZATION=f"Bearer {refresh.data['access']}")
+        self.assertEqual(browser.get(tutor_url).status_code, 200)
 
     def test_jwt_expiry_and_password_changes(self):
-        from accounts.jwt_auth import ACCESS_AUDIENCE, issue_token
-        from accounts.models import JWTSession
-
         browser = APIClient(enforce_csrf_checks=True)
         login = self.login_browser(browser)
-        session = JWTSession.objects.get(pk=login.data["session_id"])
-        now = timezone.now()
-        expired = issue_token(
-            session,
-            ACCESS_AUDIENCE,
-            now - timedelta(minutes=2),
-            now - timedelta(minutes=1),
-            uuid4(),
-        )
+        csrf = browser.get(reverse("browser-csrf")).data["csrf_token"]
+        expired = AccessToken(login.data["access"])
+        expired.set_exp(lifetime=timedelta(seconds=-1))
         tutor_url = reverse("learning:session-list")
         browser.credentials(HTTP_AUTHORIZATION=f"Bearer {expired}")
         self.assertEqual(browser.get(tutor_url).status_code, 401)
@@ -188,37 +184,22 @@ class TutorApiTests(TestCase):
         self.user.save(update_fields=["password"])
         browser.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
         self.assertEqual(browser.get(tutor_url).status_code, 401)
-        refresh = browser.post(
-            reverse("browser-refresh"), HTTP_X_CSRFTOKEN=login.data["csrf_token"]
-        )
+        refresh = browser.post(reverse("browser-refresh"), HTTP_X_CSRFTOKEN=csrf)
         self.assertEqual(refresh.status_code, 401)
 
-    def test_legacy_token_login_does_not_authorize_tutor_endpoints(self):
-        browser = APIClient(enforce_csrf_checks=True)
-        response = browser.post(
-            reverse("rest_login"),
-            {"email": self.user.email, "password": PASSWORD},
-            format="json",
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertNotIn("sessionid", response.cookies)
-        self.assertNotIn("codeloop_refresh", response.cookies)
-        browser.credentials(HTTP_AUTHORIZATION=f"Token {response.data['key']}")
-        url = reverse("learning:exercise-list")
-        self.assertEqual(browser.get(url).status_code, 401)
-        browser.credentials()
+    def test_django_session_does_not_authorize_tutor_endpoints(self):
+        browser = APIClient()
         browser.force_login(self.user)
-        self.assertEqual(browser.get(url).status_code, 401)
+        self.assertEqual(browser.get(reverse("learning:exercise-list")).status_code, 401)
 
     def test_unverified_users_lose_tutor_access_and_cannot_refresh(self):
         browser = APIClient(enforce_csrf_checks=True)
         login = self.login_browser(browser)
+        csrf = browser.get(reverse("browser-csrf")).data["csrf_token"]
         EmailAddress.objects.filter(user=self.user).update(verified=False)
         browser.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
         self.assertEqual(browser.get(reverse("learning:exercise-list")).status_code, 403)
-        refresh = browser.post(
-            reverse("browser-refresh"), HTTP_X_CSRFTOKEN=login.data["csrf_token"]
-        )
+        refresh = browser.post(reverse("browser-refresh"), HTTP_X_CSRFTOKEN=csrf)
         self.assertEqual(refresh.status_code, 401)
 
     def test_catalogue_and_next_exercise_hide_solutions_and_hints(self):
@@ -249,9 +230,7 @@ class TutorApiTests(TestCase):
 
     def test_no_cross_user_access_or_forged_events(self):
         foreign_session = LearningSession.objects.create(user=self.other, topic=TOPIC)
-        foreign = AttemptService.submit(
-            self.other, foreign_session.pk, self.exercise.pk, "a", uuid4()
-        )[0]
+        foreign = submit_attempt(self.other, foreign_session.pk, self.exercise.pk, "a", uuid4())[0]
         urls = [
             reverse("learning:session-detail", args=[foreign_session.pk]),
             reverse("learning:next-exercise", args=[foreign_session.pk]),
@@ -352,9 +331,9 @@ class TutorApiTests(TestCase):
         self.assertEqual(LearningEvent.objects.count(), 3)
 
     def test_rollback_leaves_no_reward_attempt_event_or_sequence(self):
-        with patch("learning.services.EventService.record_server_event", side_effect=RuntimeError):
+        with patch("learning.services.LearningEvent.record", side_effect=RuntimeError):
             with self.assertRaises(RuntimeError):
-                AttemptService.submit(self.user, self.session.pk, self.exercise.pk, "a", uuid4())
+                submit_attempt(self.user, self.session.pk, self.exercise.pk, "a", uuid4())
         self.session.refresh_from_db()
         self.assertEqual(self.session.last_event_sequence, 0)
         self.assertFalse(Attempt.objects.exists())
@@ -391,19 +370,19 @@ class AdaptationTests(TestCase):
         self.session = LearningSession.objects.create(user=self.user, topic=TOPIC)
 
     def submit(self, item, answer):
-        return AttemptService.submit(self.user, self.session.pk, item.pk, answer, uuid4())[0].event
+        return submit_attempt(self.user, self.session.pk, item.pk, answer, uuid4())[0].event
 
     def test_late_tasks_process_in_order_without_future_evidence_or_duplicate_decisions(self):
         item = exercise("Arithmetic", hints=2)
         events = [self.submit(item, "b") for _ in range(3)]
         events.append(self.submit(item, "a"))
-        self.assertIsNone(AdaptationEngine.process(events[-1].pk))
+        self.assertIsNone(process_event(events[-1].pk))
         process_learning_event.run(events[-1].pk)
         decisions = [AdaptationDecision.objects.get(event=event) for event in events]
         self.assertEqual([decision.rule_code for decision in decisions], ["R0", "R0", "R3", "R0"])
         self.assertEqual(decisions[2].evidence["errors_since_hint"], 3)
         self.assertEqual(decisions[2].hint.order, 1)
-        self.assertEqual(AdaptationEngine.process(events[2].pk).pk, decisions[2].pk)
+        self.assertEqual(process_event(events[2].pk).pk, decisions[2].pk)
         process_learning_event.run(events[2].pk)
         self.assertEqual(AdaptationDecision.objects.count(), 4)
 
@@ -507,7 +486,7 @@ class AdaptationTests(TestCase):
         first = self.submit(item, "b")
         second = self.submit(item, "b")
         unrelated_session = LearningSession.objects.create(user=self.user, topic=TOPIC)
-        independent = AttemptService.submit(self.user, unrelated_session.pk, item.pk, "b", uuid4())[
+        independent = submit_attempt(self.user, unrelated_session.pk, item.pk, "b", uuid4())[
             0
         ].event
         with patch("adaptation.services.RulePolicy.evaluate", side_effect=RuntimeError):
@@ -534,8 +513,8 @@ class AdaptationTests(TestCase):
         self.assertEqual(blocked["status"], EventStatus.PENDING)
         self.assertEqual(blocked["blocked_by_event_id"], str(first.pk))
 
-        self.assertTrue(AdaptationEngine.requeue_failed(first.pk))
-        self.assertFalse(AdaptationEngine.requeue_failed(first.pk))
+        self.assertTrue(requeue_failed(first.pk))
+        self.assertFalse(requeue_failed(first.pk))
         process_learning_event.run(second.pk)
         second.refresh_from_db()
         self.assertEqual(second.status, EventStatus.PROCESSED)
@@ -597,9 +576,7 @@ class PostgreSQLConcurrencyTests(TransactionTestCase):
 
     def test_concurrent_workers_commit_only_one_decision(self):
         with patch("telemetry.dispatch.dispatch_event"):
-            attempt = AttemptService.submit(
-                self.user, self.first.pk, self.exercise.pk, "b", uuid4()
-            )[0]
+            attempt = submit_attempt(self.user, self.first.pk, self.exercise.pk, "b", uuid4())[0]
         event_id = attempt.event.pk
         barrier = Barrier(2, timeout=10)
 
@@ -607,7 +584,7 @@ class PostgreSQLConcurrencyTests(TransactionTestCase):
             close_old_connections()
             try:
                 barrier.wait()
-                return AdaptationEngine.process(event_id).pk
+                return process_event(event_id).pk
             finally:
                 connections.close_all()
 

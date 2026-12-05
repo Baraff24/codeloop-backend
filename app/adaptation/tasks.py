@@ -6,7 +6,7 @@ from django.utils import timezone
 from telemetry.dispatch import dispatch_event
 from telemetry.models import EventStatus, LearningEvent
 
-from .services import AdaptationEngine, recoverable_heads, session_backlog
+from .services import process_event, recoverable_heads, session_backlog
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +30,7 @@ def process_learning_event(event_id):
         head = session_backlog().filter(session_id=session_id).first()
         if head is None or head.status == EventStatus.FAILED:
             return
-        if AdaptationEngine.process(head.pk) is None:
+        if process_event(head.pk) is None:
             return
 
 

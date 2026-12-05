@@ -1,17 +1,11 @@
-from accounts.session_api import (
-    BrowserCSRFAPI,
-    BrowserJWTLoginAPI,
-    BrowserJWTLogoutAPI,
-    BrowserJWTRefreshAPI,
-    EmailTokenLoginAPI,
-)
+from accounts.views import JWTLoginView, JWTLogoutView, JWTRefreshView, csrf_token
 from dj_rest_auth.registration.views import (
     ConfirmEmailView,
     RegisterView,
     ResendEmailVerificationView,
     VerifyEmailView,
 )
-from dj_rest_auth.views import LogoutView, PasswordResetConfirmView, PasswordResetView
+from dj_rest_auth.views import PasswordResetConfirmView, PasswordResetView
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
@@ -33,13 +27,13 @@ urlpatterns = [
                     name="swagger-ui",
                 ),
                 path("health/ready/", ReadinessAPI.as_view(), name="readiness"),
-                path("auth/jwt/csrf/", BrowserCSRFAPI.as_view(), name="browser-csrf"),
-                path("auth/jwt/login/", BrowserJWTLoginAPI.as_view(), name="browser-login"),
-                path("auth/jwt/refresh/", BrowserJWTRefreshAPI.as_view(), name="browser-refresh"),
-                path("auth/jwt/logout/", BrowserJWTLogoutAPI.as_view(), name="browser-logout"),
-                path("auth/login/", EmailTokenLoginAPI.as_view(), name="rest_login"),
-                # URLs that require a user to be logged in with a valid session / token.
-                path("auth/logout/", LogoutView.as_view(), name="rest_logout"),
+                path("auth/jwt/csrf/", csrf_token, name="browser-csrf"),
+                path("auth/jwt/login/", JWTLoginView.as_view(), name="browser-login"),
+                path("auth/jwt/refresh/", JWTRefreshView.as_view(), name="browser-refresh"),
+                path("auth/jwt/logout/", JWTLogoutView.as_view(), name="browser-logout"),
+                path("auth/login/", JWTLoginView.as_view(), name="rest_login"),
+                path("auth/logout/", JWTLogoutView.as_view(), name="rest_logout"),
+                path("auth/token/refresh/", JWTRefreshView.as_view(), name="token_refresh"),
                 # Registration endpoints
                 path("auth/registration/", RegisterView.as_view(), name="rest_register"),
                 path(

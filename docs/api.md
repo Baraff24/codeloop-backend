@@ -9,18 +9,18 @@ All paths below start with `/api/v1/`. The running application serves the OpenAP
 ## Authenticate with JWT
 
 1. Call `GET /auth/jwt/csrf/` to receive the CSRF cookie and a masked `csrf_token`.
-2. Call `POST /auth/jwt/login/` with `email` and `password`. Include the
-   cookies and send the masked token in `X-CSRFToken`. The response contains an `access`
-   JWT, a `session_id`, the user and a fresh `csrf_token`.
-3. Send `Authorization: Bearer <access>` on every tutor request. Access tokens last up to
-   five minutes. Keep the token in memory.
-4. Call `POST /auth/jwt/refresh/` on reload or when an access token expires. Send the
-   CSRF header and let the browser send the `codeloop_refresh` cookie. It is HttpOnly,
-   scoped to `/api/v1/auth/jwt/`, and Secure in production. Each successful refresh
-   replaces the cookie and invalidates the previous refresh token. Sign in again after
-   the seven-day lifetime measured from login.
-5. Call `POST /auth/jwt/logout/` with the CSRF header and cookies. It returns HTTP 204
-   and revokes the browser's JWT session, including previously issued access tokens.
+2. Call `POST /auth/login/` with `email` and `password`. Include the cookie and send the masked
+   token in the `X-CSRFToken` header. The response includes the `access` token and user details.
+3. Send `Authorization: Bearer <access>` on protected requests. Access tokens last five minutes.
+   Keep the token in memory.
+4. Call `POST /auth/token/refresh/` on reload or when the access token expires. Include the
+   CSRF header and let the browser send the `codeloop_jwt_refresh` cookie. It is HttpOnly,
+   scoped to `/api/v1/auth/`, and Secure in production. Each successful refresh replaces the
+   cookie, renews its seven-day lifetime and blacklists the previous refresh token.
+   Send one refresh request at a time.
+5. Call `POST /auth/logout/` with the CSRF header and cookies. On HTTP 200, discard the
+   in-memory access token. Logout blacklists the refresh token and clears its cookie. An issued
+   access token remains usable until its five-minute expiry.
 
 ```json
 {
@@ -31,16 +31,19 @@ All paths below start with `/api/v1/`. The running application serves the OpenAP
 
 Use the same public origin for the browser and the API, or send relative URLs through a local
 frontend proxy during development. Tutor routes require an active, verified account. The
-inherited `POST /auth/login/` still serves legacy clients of the separate account API.
+existing `/auth/jwt/login/`, `/auth/jwt/refresh/` and `/auth/jwt/logout/` paths point to the
+same views. Read `csrf_token` from the CSRF endpoint and use the login response's `access`
+field. The login serializer leaves the JSON `refresh` field empty and sets the actual refresh
+token in the cookie.
 
 ## Endpoint reference
 
 | Method and path | Success | Inputs and behavior |
 | --- | --- | --- |
 | `GET /auth/jwt/csrf/` | 200 | Sets the CSRF cookie and returns a masked `csrf_token` |
-| `POST /auth/jwt/login/` | 200 | Issues a JWT pair and rotates the CSRF token |
-| `POST /auth/jwt/refresh/` | 200 | Rotates the refresh cookie and issues a new access JWT |
-| `POST /auth/jwt/logout/` | 204 | Revokes the JWT session and clears the refresh cookie |
+| `POST /auth/login/` | 200 | Issues an access JWT and sets the refresh cookie |
+| `POST /auth/token/refresh/` | 200 | Rotates the refresh cookie and issues a new access JWT |
+| `POST /auth/logout/` | 200 | Blacklists the refresh token and clears its cookie |
 | `GET /learning/exercises/` | 200 | Lists active exercises, filtered by optional `topic` and `difficulty` |
 | `GET /learning/exercises/{id}/` | 200 | Returns a single active exercise with public options |
 | `POST /learning/sessions/` | 201 | Opens a session with an optional `topic` and the learner's initial difficulty |

@@ -5,7 +5,7 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from learning.models import Hint, LearningSession
-from learning.services import ExerciseSelector
+from learning.services import select_next_exercise
 from telemetry.dispatch import dispatch_after_commit
 from telemetry.models import EventKind, EventStatus, LearningEvent
 
@@ -87,7 +87,7 @@ def build_context(event, session):
         ).count()
         errors_since_hint = errors.filter(sequence_number__gt=max(last_correct, last_hint)).count()
         if difficulty > 1 and errors_since_change >= 6 and cooldown_elapsed:
-            lower_exercise = ExerciseSelector.select_next(
+            lower_exercise = select_next_exercise(
                 session.user_id,
                 difficulty - 1,
                 session.topic,
@@ -122,7 +122,7 @@ def build_context(event, session):
         if clean_completions.filter(pk=event.pk).exists():
             completions = clean_completions.values("exercise_id").distinct().count()
         if difficulty < 3 and completions >= 3 and cooldown_elapsed:
-            higher_exercise = ExerciseSelector.select_next(
+            higher_exercise = select_next_exercise(
                 session.user_id,
                 difficulty + 1,
                 session.topic,
@@ -142,112 +142,108 @@ def build_context(event, session):
     )
 
 
-class AdaptationEngine:
-    @staticmethod
-    @transaction.atomic
-    def process(event_id):
-        session_id = (
-            LearningEvent.objects.filter(pk=event_id).values_list("session_id", flat=True).first()
-        )
-        if session_id is None:
-            return None
-        session = LearningSession.objects.select_for_update().filter(pk=session_id).first()
-        if session is None:
-            return None
-        event = LearningEvent.objects.select_related("exercise").get(pk=event_id)
-        if event.status == EventStatus.PROCESSED:
-            return event.decision
-        if event.status == EventStatus.FAILED or (
-            event.retry_at and event.retry_at > timezone.now()
-        ):
-            return None
-        if (
-            session_backlog()
-            .filter(session=session, sequence_number__lt=event.sequence_number)
-            .exists()
-        ):
-            return None
+@transaction.atomic
+def process_event(event_id):
+    session_id = (
+        LearningEvent.objects.filter(pk=event_id).values_list("session_id", flat=True).first()
+    )
+    if session_id is None:
+        return None
+    session = LearningSession.objects.select_for_update().filter(pk=session_id).first()
+    if session is None:
+        return None
+    event = LearningEvent.objects.select_related("exercise").get(pk=event_id)
+    if event.status == EventStatus.PROCESSED:
+        return event.decision
+    if event.status == EventStatus.FAILED or (event.retry_at and event.retry_at > timezone.now()):
+        return None
+    if (
+        session_backlog()
+        .filter(session=session, sequence_number__lt=event.sequence_number)
+        .exists()
+    ):
+        return None
 
-        # Roll back a partial decision while retaining the lock to record the failed attempt.
-        try:
-            with transaction.atomic():
-                context = build_context(event, session)
-                plan = RulePolicy.evaluate(context)
-                decision = AdaptationDecision.objects.create(
-                    event=event,
-                    action=plan.action,
-                    rule_code=plan.rule_code,
-                    policy_version=POLICY_VERSION,
-                    reason=plan.reason,
-                    evidence={
-                        "sequence_number": event.sequence_number,
-                        "errors_since_difficulty_change": context.errors_since_difficulty_change,
-                        "errors_since_hint": context.errors_since_hint,
-                        "first_try_completions": context.first_try_completions,
-                        "cooldown_elapsed": context.cooldown_elapsed,
-                    },
-                    previous_difficulty=context.difficulty,
-                    new_difficulty=plan.new_difficulty,
-                    hint_id=plan.hint_id,
-                    next_exercise_id=plan.next_exercise_id,
-                )
-                if plan.new_difficulty != context.difficulty:
-                    session.current_difficulty = plan.new_difficulty
-                    session.save(update_fields=["current_difficulty"])
-                event.status = EventStatus.PROCESSED
-                event.processed_at = timezone.now()
-                event.retry_at = None
-                event.save(update_fields=["status", "processed_at", "retry_at"])
-        except Exception as error:
-            event.processing_failures += 1
-            event.processed_at = None
-            if event.processing_failures >= MAX_PROCESSING_FAILURES:
-                event.status = EventStatus.FAILED
-                event.retry_at = None
-            else:
-                event.status = EventStatus.PENDING
-                event.retry_at = timezone.now() + timedelta(seconds=2**event.processing_failures)
-            event.save(update_fields=["processing_failures", "status", "retry_at", "processed_at"])
-            logger.warning(
-                "learning_event_processing_error session_id=%s event_id=%s status=%s failures=%s error=%s",
-                session_id,
-                event_id,
-                event.status,
-                event.processing_failures,
-                type(error).__name__,
+    # Roll back a partial decision while retaining the lock to record the failed attempt.
+    try:
+        with transaction.atomic():
+            context = build_context(event, session)
+            plan = RulePolicy.evaluate(context)
+            decision = AdaptationDecision.objects.create(
+                event=event,
+                action=plan.action,
+                rule_code=plan.rule_code,
+                policy_version=POLICY_VERSION,
+                reason=plan.reason,
+                evidence={
+                    "sequence_number": event.sequence_number,
+                    "errors_since_difficulty_change": context.errors_since_difficulty_change,
+                    "errors_since_hint": context.errors_since_hint,
+                    "first_try_completions": context.first_try_completions,
+                    "cooldown_elapsed": context.cooldown_elapsed,
+                },
+                previous_difficulty=context.difficulty,
+                new_difficulty=plan.new_difficulty,
+                hint_id=plan.hint_id,
+                next_exercise_id=plan.next_exercise_id,
             )
-            return None
-
-        transaction.on_commit(
-            lambda: logger.info(
-                "learning_event_processed session_id=%s event_id=%s rule=%s latency_ms=%.0f",
-                session_id,
-                event_id,
-                plan.rule_code,
-                (event.processed_at - event.received_at).total_seconds() * 1000,
-            )
+            if plan.new_difficulty != context.difficulty:
+                session.current_difficulty = plan.new_difficulty
+                session.save(update_fields=["current_difficulty"])
+            event.status = EventStatus.PROCESSED
+            event.processed_at = timezone.now()
+            event.retry_at = None
+            event.save(update_fields=["status", "processed_at", "retry_at"])
+    except Exception as error:
+        event.processing_failures += 1
+        event.processed_at = None
+        if event.processing_failures >= MAX_PROCESSING_FAILURES:
+            event.status = EventStatus.FAILED
+            event.retry_at = None
+        else:
+            event.status = EventStatus.PENDING
+            event.retry_at = timezone.now() + timedelta(seconds=2**event.processing_failures)
+        event.save(update_fields=["processing_failures", "status", "retry_at", "processed_at"])
+        logger.warning(
+            "learning_event_processing_error session_id=%s event_id=%s status=%s failures=%s error=%s",
+            session_id,
+            event_id,
+            event.status,
+            event.processing_failures,
+            type(error).__name__,
         )
-        return decision
+        return None
 
-    @staticmethod
-    @transaction.atomic
-    def requeue_failed(event_id):
-        session_id = (
-            LearningEvent.objects.filter(pk=event_id, status=EventStatus.FAILED)
-            .values_list("session_id", flat=True)
-            .first()
+    transaction.on_commit(
+        lambda: logger.info(
+            "learning_event_processed session_id=%s event_id=%s rule=%s latency_ms=%.0f",
+            session_id,
+            event_id,
+            plan.rule_code,
+            (event.processed_at - event.received_at).total_seconds() * 1000,
         )
-        if session_id is None:
-            return False
-        session = LearningSession.objects.select_for_update().filter(pk=session_id).first()
-        if session is None:
-            return False
-        event = LearningEvent.objects.filter(pk=event_id, status=EventStatus.FAILED).first()
-        if event is None:
-            return False
-        event.status = EventStatus.PENDING
-        event.processing_failures = 0
-        event.retry_at = None
-        event.save(update_fields=["status", "processing_failures", "retry_at"])
-        dispatch_after_commit(event.pk)
-        return True
+    )
+    return decision
+
+
+@transaction.atomic
+def requeue_failed(event_id):
+    session_id = (
+        LearningEvent.objects.filter(pk=event_id, status=EventStatus.FAILED)
+        .values_list("session_id", flat=True)
+        .first()
+    )
+    if session_id is None:
+        return False
+    session = LearningSession.objects.select_for_update().filter(pk=session_id).first()
+    if session is None:
+        return False
+    event = LearningEvent.objects.filter(pk=event_id, status=EventStatus.FAILED).first()
+    if event is None:
+        return False
+    event.status = EventStatus.PENDING
+    event.processing_failures = 0
+    event.retry_at = None
+    event.save(update_fields=["status", "processing_failures", "retry_at"])
+    dispatch_after_commit(event.pk)
+    return True

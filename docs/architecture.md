@@ -17,6 +17,13 @@ database schema.
 | [`telemetry`](../app/telemetry/) | Ordered learning events, idempotent hint requests and dispatch after commit |
 | [`adaptation`](../app/adaptation/) | Evidence collection, versioned rules, persisted decisions and recovery |
 
+## Authentication and learning sessions
+
+Django and allauth handle accounts and admin sign-in. The REST API uses dj-rest-auth for
+email sign-in, bearer authentication and refresh rotation. Simple JWT provides the
+underlying token support. Learning sessions are Django records that track practice, target difficulty
+and event order. They are linked to the learner account and are independent of JWT renewal.
+
 ## From answer to decision
 
 ```mermaid
@@ -41,18 +48,18 @@ sequenceDiagram
     API-->>Browser: Return event status and any decision
 ```
 
-1. [`AttemptService.submit`](../app/learning/services.py) locks the owned session before checking
+1. [`submit_attempt`](../app/learning/services.py) locks the owned session before checking
    `(session, submission_key)`. An exact replay returns the persisted result even after the
    session closes. A changed exercise or answer with the same key returns HTTP 409.
-2. [`AnswerEvaluator`](../app/learning/services.py) compares a quiz option ID or guided completion
+2. [The answer check](../app/learning/services.py) compares a quiz option ID or guided completion
    with the authored solution. It compares strings and returns feedback on correctness.
-3. [`RewardService`](../app/gamification/services.py) records the first correct completion.
+3. [`ExerciseProgress`](../app/gamification/models.py) records the first correct completion.
    PostgreSQL enforces one completion per learner and exercise version, including requests from
    different sessions. Total XP is the sum of those records.
-4. [`EventService`](../app/telemetry/services.py) assigns the next sequence number under the
+4. [`LearningEvent.record`](../app/telemetry/models.py) assigns the next sequence number under the
    session lock. The attempt, reward and event share one transaction. Publishing the event ID
    after commit lets the worker read that transaction's results.
-5. [`AdaptationEngine`](../app/adaptation/services.py) takes the same session lock and consumes
+5. [`process_event`](../app/adaptation/services.py) takes the same session lock and consumes
    the earliest event in sequence. A task may arrive twice or arrive before an earlier event.
    The database holds one decision per event. The decision, updated target difficulty and
    `PROCESSED` status commit together.
@@ -81,7 +88,7 @@ within levels 1–3 and observe a 120-second cooldown after the previous change.
 next-exercise selection. The learner can continue submitting to the current exercise while it
 remains active and within the session's topic.
 
-[`ExerciseSelector`](../app/learning/services.py) chooses an active, uncompleted exercise at the
+[`select_next_exercise`](../app/learning/services.py) chooses an active, uncompleted exercise at the
 requested level and, when set, topic. The catalog order is difficulty, title, then ID. During
 adaptation, the candidate must already have been published when the event arrived, and only
 completions at or before that time count. Each decision stores the action, rule, policy version

@@ -1,12 +1,93 @@
-from rest_framework import generics, status
+from dj_rest_auth.jwt_auth import get_refresh_view
+from dj_rest_auth.serializers import JWTSerializer
+from dj_rest_auth.views import LoginView, LogoutView
+from django.middleware.csrf import get_token
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_protect
+from drf_spectacular.extensions import OpenApiAuthenticationExtension
+from drf_spectacular.utils import extend_schema, extend_schema_view, inline_serializer
+from rest_framework import generics, serializers, status
+from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from .constants import COMPLETE, PENDING_COMPLETE_DATA
 from .models import User
 from .permissions import IsActiveAndVerified, IsActiveAndVerifiedAndComplete, IsSuperuserOrSelf
-from .serializers import CompleteProfileSerializer, UserSerializer
+from .serializers import (
+    CompleteProfileSerializer,
+    UserSerializer,
+    VerifiedEmailTokenRefreshSerializer,
+)
+
+
+class JWTBearerScheme(OpenApiAuthenticationExtension):
+    # The API uses a refresh cookie. Protected requests accept access tokens in the header.
+    target_class = "dj_rest_auth.jwt_auth.JWTCookieAuthentication"
+    name = "jwtAuth"
+    priority = 1
+
+    def get_security_definition(self, auto_schema):
+        return {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
+
+
+@extend_schema(
+    responses=inline_serializer("CSRFToken", fields={"csrf_token": serializers.CharField()})
+)
+@never_cache
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def csrf_token(request):
+    return Response({"csrf_token": get_token(request)})
+
+
+@extend_schema_view(post=extend_schema(responses={200: JWTSerializer, 400: None, 403: None}))
+@method_decorator([never_cache, csrf_protect], name="dispatch")
+class JWTLoginView(LoginView):
+    """Sign in with an email address and password."""
+
+    authentication_classes = []
+
+
+@extend_schema_view(
+    post=extend_schema(
+        responses={
+            200: inline_serializer(
+                "JWTRefresh",
+                fields={
+                    "access": serializers.CharField(),
+                    "access_expiration": serializers.DateTimeField(),
+                },
+            ),
+            401: None,
+            403: None,
+        }
+    )
+)
+@method_decorator([never_cache, csrf_protect], name="dispatch")
+class JWTRefreshView(get_refresh_view()):
+    serializer_class = VerifiedEmailTokenRefreshSerializer
+
+
+@extend_schema_view(
+    post=extend_schema(
+        request=None,
+        responses={
+            200: inline_serializer("JWTLogout", fields={"detail": serializers.CharField()}),
+            401: None,
+            403: None,
+        },
+    )
+)
+@method_decorator([never_cache, csrf_protect], name="dispatch")
+class JWTLogoutView(LogoutView):
+    """Blacklist the refresh token and clear its cookie."""
+
+    http_method_names = ["post", "options"]
+    authentication_classes = []
 
 
 class UsersListAPI(generics.ListAPIView):
@@ -15,6 +96,7 @@ class UsersListAPI(generics.ListAPIView):
     Only superusers can access this endpoint.
     """
 
+    pagination_class = None
     permission_classes = [IsAuthenticated, IsActiveAndVerifiedAndComplete]
     serializer_class = UserSerializer
     queryset = User.objects.all()

@@ -2,6 +2,8 @@ import uuid
 
 from django.db import models
 
+from .dispatch import dispatch_after_commit
+
 
 class EventKind(models.TextChoices):
     ATTEMPT_CORRECT = "ATTEMPT_CORRECT", "Correct attempt"
@@ -74,3 +76,21 @@ class LearningEvent(models.Model):
                 name="event_status_matches_processed_at",
             ),
         ]
+
+    @classmethod
+    def record(cls, *, session, exercise_id, event_key, kind, source, payload=None, attempt=None):
+        # Both callers hold the session lock until the counter and event are committed.
+        session.last_event_sequence += 1
+        session.save(update_fields=["last_event_sequence"])
+        event = cls.objects.create(
+            session=session,
+            exercise_id=exercise_id,
+            event_key=event_key,
+            kind=kind,
+            source=source,
+            payload={} if payload is None else payload,
+            attempt=attempt,
+            sequence_number=session.last_event_sequence,
+        )
+        dispatch_after_commit(event.pk)
+        return event

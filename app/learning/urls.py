@@ -1,4 +1,5 @@
 from django.urls import path
+from django.views.decorators.cache import never_cache
 
 from .views import (
     AttemptCreateAPI,
@@ -12,11 +13,15 @@ from .views import (
 
 app_name = "learning"
 urlpatterns = [
-    path("exercises/", ExerciseListAPI.as_view(), name="exercise-list"),
-    path("exercises/<uuid:pk>/", ExerciseDetailAPI.as_view(), name="exercise-detail"),
-    path("sessions/", SessionListAPI.as_view(), name="session-list"),
-    path("sessions/<uuid:pk>/", SessionDetailAPI.as_view(), name="session-detail"),
-    path("sessions/<uuid:pk>/close/", SessionCloseAPI.as_view(), name="session-close"),
-    path("sessions/<uuid:pk>/next-exercise/", NextExerciseAPI.as_view(), name="next-exercise"),
-    path("attempts/", AttemptCreateAPI.as_view(), name="attempt-create"),
+    path("exercises/", never_cache(ExerciseListAPI.as_view()), name="exercise-list"),
+    path("exercises/<uuid:pk>/", never_cache(ExerciseDetailAPI.as_view()), name="exercise-detail"),
+    path("sessions/", never_cache(SessionListAPI.as_view()), name="session-list"),
+    path("sessions/<uuid:pk>/", never_cache(SessionDetailAPI.as_view()), name="session-detail"),
+    path("sessions/<uuid:pk>/close/", never_cache(SessionCloseAPI.as_view()), name="session-close"),
+    path(
+        "sessions/<uuid:pk>/next-exercise/",
+        never_cache(NextExerciseAPI.as_view()),
+        name="next-exercise",
+    ),
+    path("attempts/", never_cache(AttemptCreateAPI.as_view()), name="attempt-create"),
 ]
