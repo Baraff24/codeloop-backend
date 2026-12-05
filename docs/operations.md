@@ -84,15 +84,20 @@ Use [`.env.example`](../.env.example) as the starting configuration for each env
 | `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND` | Redis endpoints for Celery |
 | `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `DJANGO_CORS_ALLOWED_ORIGINS` | Allowed hosts and comma-separated browser origins |
 | `DOMAIN`, `CADDY_EMAIL` | Public hostname and certificate contact for Caddy |
+| `CODELOOP_FRONTEND_DIST` | Path to the React build directory, relative to Compose or absolute. Defaults to `../codeloop-frontend/dist`. |
 | `EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | Console mail in development or an SMTP connection for production |
 | `SITE_ID` | Django Site record used by account flows. The default is 1 |
 
 For production, set a unique secret key and database credentials, use the public hostname and
 HTTPS origins, and configure working SMTP. Compose selects `config.settings.production` with
 debug disabled, HTTPS redirects, secure cookies and HSTS. Set the HSTS preload and subdomain
-options to match your domain's HTTPS setup. Caddy serves the static and media volumes and
-proxies Django requests. PostgreSQL and Redis stay on the internal network. Redis enables AOF
-persistence in the production configuration.
+options to match your domain's HTTPS setup. Build the React app with `npm run build` in the
+frontend repository before starting Compose. If the repositories have different parent
+directories, set `CODELOOP_FRONTEND_DIST` in the backend's `.env` to the absolute path of
+the frontend's `dist` directory. Caddy serves that build and forwards `/api/v1/` and
+`/admin/` to Django on the same HTTPS origin. It also serves Django's static and media
+volumes. PostgreSQL and Redis stay on the internal network. Redis enables AOF persistence
+in the production configuration.
 
 ```sh
 docker compose -f docker-compose.prod.yml up --build -d

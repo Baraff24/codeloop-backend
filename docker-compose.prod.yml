@@ -91,6 +91,12 @@ services:
       - "443:443"
       - "443:443/udp"
     volumes:
+      - type: bind
+        source: ${CODELOOP_FRONTEND_DIST:-../codeloop-frontend/dist}
+        target: /srv/codeloop
+        read_only: true
+        bind:
+          create_host_path: false
       - static_volume:/vol/staticfiles:ro
       - media_volume:/vol/mediafiles:ro
       - caddy_data:/data

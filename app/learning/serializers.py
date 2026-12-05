@@ -46,6 +46,13 @@ class SessionSerializer(serializers.ModelSerializer):
         fields = ["id", "topic", "status", "current_difficulty", "started_at", "ended_at"]
 
 
+class ClosedSessionSerializer(SessionSerializer):
+    session_xp_earned = serializers.IntegerField(read_only=True, min_value=0)
+
+    class Meta(SessionSerializer.Meta):
+        fields = [*SessionSerializer.Meta.fields, "session_xp_earned"]
+
+
 class NextExerciseSerializer(serializers.Serializer):
     difficulty = serializers.IntegerField(min_value=1, max_value=3)
     exercise = ExerciseSerializer(allow_null=True)

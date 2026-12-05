@@ -237,6 +237,7 @@ ACCOUNT_SIGNUP_FIELDS = ["username*", "email*", "password1*", "password2*"]
 ACCOUNT_EMAIL_VERIFICATION = "mandatory"
 REST_AUTH = {
     "LOGIN_SERIALIZER": "accounts.serializers.EmailLoginSerializer",
+    "JWT_TOKEN_CLAIMS_SERIALIZER": "accounts.serializers.BrowserTokenObtainPairSerializer",
     "TOKEN_MODEL": None,
     "SESSION_LOGIN": False,
     "USE_JWT": True,

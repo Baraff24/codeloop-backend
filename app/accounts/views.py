@@ -1,5 +1,5 @@
 from dj_rest_auth.jwt_auth import get_refresh_view
-from dj_rest_auth.serializers import JWTSerializer
+from dj_rest_auth.serializers import UserDetailsSerializer
 from dj_rest_auth.views import LoginView, LogoutView
 from django.middleware.csrf import get_token
 from django.utils.decorators import method_decorator
@@ -17,6 +17,7 @@ from .constants import COMPLETE, PENDING_COMPLETE_DATA
 from .models import User
 from .permissions import IsActiveAndVerified, IsActiveAndVerifiedAndComplete, IsSuperuserOrSelf
 from .serializers import (
+    BrowserLoginResponseSerializer,
     CompleteProfileSerializer,
     UserSerializer,
     VerifiedEmailTokenRefreshSerializer,
@@ -44,12 +45,19 @@ def csrf_token(request):
     return Response({"csrf_token": get_token(request)})
 
 
-@extend_schema_view(post=extend_schema(responses={200: JWTSerializer, 400: None, 403: None}))
+@extend_schema_view(
+    post=extend_schema(responses={200: BrowserLoginResponseSerializer, 400: None, 403: None})
+)
 @method_decorator([never_cache, csrf_protect], name="dispatch")
 class JWTLoginView(LoginView):
     """Sign in with an email address and password."""
 
     authentication_classes = []
+
+    def get_response(self):
+        response = super().get_response()
+        response.data["session_id"] = self.access_token["sid"]
+        return response
 
 
 @extend_schema_view(
@@ -60,6 +68,8 @@ class JWTLoginView(LoginView):
                 fields={
                     "access": serializers.CharField(),
                     "access_expiration": serializers.DateTimeField(),
+                    "session_id": serializers.CharField(),
+                    "user": UserDetailsSerializer(),
                 },
             ),
             401: None,

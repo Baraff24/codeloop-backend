@@ -1,7 +1,11 @@
+from dj_rest_auth.app_settings import api_settings as rest_auth_settings
 from dj_rest_auth.jwt_auth import CookieTokenRefreshSerializer, JWTCookieAuthentication
-from dj_rest_auth.serializers import LoginSerializer
+from dj_rest_auth.serializers import LoginSerializer, UserDetailsSerializer
 from rest_framework import serializers
 from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.settings import api_settings as jwt_settings
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import User
 from .permissions import has_verified_email
@@ -15,14 +19,44 @@ class EmailLoginSerializer(LoginSerializer):
     )
 
 
+class BrowserRefreshToken(RefreshToken):
+    def __init__(self, token=None, verify=True):
+        super().__init__(token, verify=verify)
+        # Adopt the original token ID for existing cookies and keep it through rotation.
+        self.payload.setdefault("sid", self[jwt_settings.JTI_CLAIM])
+
+
+class BrowserTokenObtainPairSerializer(TokenObtainPairSerializer):
+    token_class = BrowserRefreshToken
+
+
+class BrowserLoginResponseSerializer(serializers.Serializer):
+    access = serializers.CharField()
+    refresh = serializers.CharField(allow_blank=True)
+    session_id = serializers.CharField()
+    user = UserDetailsSerializer()
+
+
 class VerifiedEmailTokenRefreshSerializer(CookieTokenRefreshSerializer):
+    token_class = BrowserRefreshToken
+
     def extract_refresh_token(self):
         token = super().extract_refresh_token()
         # Reuse Simple JWT's account and password checks before it rotates the refresh token.
-        user = JWTCookieAuthentication().get_user(self.token_class(token))
-        if not has_verified_email(user):
+        refresh = self.token_class(token)
+        self.user = JWTCookieAuthentication().get_user(refresh)
+        if not has_verified_email(self.user):
             raise AuthenticationFailed("Your email is not verified.")
+        self.session_id = refresh["sid"]
         return token
+
+    def validate(self, attrs):
+        data = super().validate(attrs)
+        data["session_id"] = self.session_id
+        data["user"] = rest_auth_settings.USER_DETAILS_SERIALIZER(
+            self.user, context=self.context
+        ).data
+        return data
 
 
 class UserSerializer(serializers.ModelSerializer):

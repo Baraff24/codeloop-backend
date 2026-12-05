@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils import timezone
 from gamification.models import ExerciseProgress
 from rest_framework.test import APIClient
-from rest_framework_simplejwt.tokens import AccessToken
+from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from telemetry.models import EventKind, EventStatus, LearningEvent
 
 from learning.models import Attempt, Exercise, ExerciseKind, Hint, LearningSession
@@ -146,6 +146,9 @@ class TutorApiTests(TestCase):
         self.assertEqual(refresh.status_code, 200, refresh.data)
         self.assertIn("access", refresh.data)
         self.assertNotIn("refresh", refresh.data)
+        self.assertTrue(login.data["session_id"])
+        self.assertEqual(refresh.data["session_id"], login.data["session_id"])
+        self.assertEqual(refresh.data["user"], login.data["user"])
         self.assertNotEqual(refresh.cookies["codeloop_jwt_refresh"].value, original_refresh)
 
         replay = APIClient(enforce_csrf_checks=True)
@@ -169,6 +172,26 @@ class TutorApiTests(TestCase):
         # Logout revokes refresh tokens. Issued access tokens expire on their own.
         browser.credentials(HTTP_AUTHORIZATION=f"Bearer {refresh.data['access']}")
         self.assertEqual(browser.get(tutor_url).status_code, 200)
+
+    def test_existing_refresh_cookie_gets_a_stable_sign_in_id(self):
+        browser = APIClient(enforce_csrf_checks=True)
+        legacy = RefreshToken.for_user(self.user)
+        self.assertNotIn("sid", legacy)
+        browser.cookies["codeloop_jwt_refresh"] = str(legacy)
+        csrf = browser.get(reverse("browser-csrf")).data["csrf_token"]
+        refresh_url = reverse("browser-refresh")
+
+        first = browser.post(refresh_url, HTTP_X_CSRFTOKEN=csrf)
+        second = browser.post(refresh_url, HTTP_X_CSRFTOKEN=csrf)
+        self.assertEqual(first.status_code, 200, first.data)
+        self.assertEqual(second.status_code, 200, second.data)
+        self.assertEqual(first.data["session_id"], legacy["jti"])
+        self.assertEqual(second.data["session_id"], first.data["session_id"])
+        self.assertEqual(second.data["user"]["pk"], self.user.pk)
+
+        new_login = self.login_browser(browser)
+        self.assertEqual(new_login.status_code, 200, new_login.data)
+        self.assertNotEqual(new_login.data["session_id"], second.data["session_id"])
 
     def test_jwt_expiry_and_password_changes(self):
         browser = APIClient(enforce_csrf_checks=True)
@@ -280,6 +303,7 @@ class TutorApiTests(TestCase):
 
         close_url = reverse("learning:session-close", args=[self.session.pk])
         closed = self.client.post(close_url)
+        self.assertEqual(closed.data["session_xp_earned"], 10)
         self.assertEqual(closed.data, self.client.post(close_url).data)
         duplicate = self.send_attempt(submission)
         self.assertEqual(duplicate.status_code, 200)

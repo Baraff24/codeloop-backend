@@ -1,5 +1,6 @@
 from core.parsers import TutorJSONParser
 from django.db import transaction
+from django.db.models import Sum
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, status
@@ -9,6 +10,7 @@ from .models import Exercise, LearningSession, SessionStatus, StudentProfile
 from .serializers import (
     AttemptCreateSerializer,
     AttemptSerializer,
+    ClosedSessionSerializer,
     ExerciseFilterSerializer,
     ExerciseSerializer,
     NextExerciseSerializer,
@@ -65,7 +67,7 @@ class SessionDetailAPI(generics.RetrieveAPIView):
 
 
 class SessionCloseAPI(generics.GenericAPIView):
-    @extend_schema(request=None, responses={200: SessionSerializer, 404: None})
+    @extend_schema(request=None, responses={200: ClosedSessionSerializer, 404: None})
     @transaction.atomic
     def post(self, request, pk):
         session = get_locked_session(request.user, pk)
@@ -73,7 +75,10 @@ class SessionCloseAPI(generics.GenericAPIView):
             session.status = SessionStatus.CLOSED
             session.ended_at = timezone.now()
             session.save(update_fields=["status", "ended_at"])
-        return Response(SessionSerializer(session).data)
+        session.session_xp_earned = session.attempts.aggregate(total=Sum("xp_awarded", default=0))[
+            "total"
+        ]
+        return Response(ClosedSessionSerializer(session).data)
 
 
 class NextExerciseAPI(generics.GenericAPIView):

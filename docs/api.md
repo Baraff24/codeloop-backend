@@ -10,14 +10,16 @@ All paths below start with `/api/v1/`. The running application serves the OpenAP
 
 1. Call `GET /auth/jwt/csrf/` to receive the CSRF cookie and a masked `csrf_token`.
 2. Call `POST /auth/login/` with `email` and `password`. Include the cookie and send the masked
-   token in the `X-CSRFToken` header. The response includes the `access` token and user details.
+   token in the `X-CSRFToken` header. The response includes `access`, `user` and `session_id`.
 3. Send `Authorization: Bearer <access>` on protected requests. Access tokens last five minutes.
    Keep the token in memory.
 4. Call `POST /auth/token/refresh/` on reload or when the access token expires. Include the
    CSRF header and let the browser send the `codeloop_jwt_refresh` cookie. It is HttpOnly,
    scoped to `/api/v1/auth/`, and Secure in production. Each successful refresh replaces the
    cookie, renews its seven-day lifetime and blacklists the previous refresh token.
-   Send one refresh request at a time.
+   The response includes the current `user` and the same `session_id` across rotations.
+   Send one refresh request at a time. Retry a request only if the refreshed session matches
+   the one that originally sent it.
 5. Call `POST /auth/logout/` with the CSRF header and cookies. On HTTP 200, discard the
    in-memory access token. Logout blacklists the refresh token and clears its cookie. An issued
    access token remains usable until its five-minute expiry.
@@ -50,7 +52,7 @@ token in the cookie.
 | `GET /learning/sessions/` | 200 | Lists the signed-in learner's sessions |
 | `GET /learning/sessions/{id}/` | 200 | Returns session status and current target difficulty |
 | `GET /learning/sessions/{id}/next-exercise/` | 200 | Returns `difficulty` and an available `exercise`, or `exercise: null` when the catalog is exhausted at that level |
-| `POST /learning/sessions/{id}/close/` | 200 | Closes the session and lets already accepted events finish |
+| `POST /learning/sessions/{id}/close/` | 200 | Closes the session, returns its `session_xp_earned` from persisted attempts and lets already accepted events finish |
 | `POST /learning/attempts/` | 201 / 200 | Submits an answer. HTTP 200 accompanies an exact replay |
 | `POST /telemetry/events/` | 202 / 200 | Accepts a `HINT_REQUESTED` event. HTTP 200 accompanies an exact replay |
 | `GET /telemetry/events/{id}/` | 200 | Returns the current status and any decision for the event |
