@@ -1,3 +1,8 @@
+from accounts.session_api import (
+    BrowserSessionLoginAPI,
+    BrowserSessionLogoutAPI,
+    BrowserSessionStatusAPI,
+)
 from dj_rest_auth.registration.views import (
     ConfirmEmailView,
     RegisterView,
@@ -11,6 +16,8 @@ from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
+from .health import ReadinessAPI
+
 urlpatterns = [
     path("admin/", admin.site.urls),
     path(
@@ -23,6 +30,10 @@ urlpatterns = [
                     SpectacularSwaggerView.as_view(url_name="schema"),
                     name="swagger-ui",
                 ),
+                path("health/ready/", ReadinessAPI.as_view(), name="readiness"),
+                path("auth/session/", BrowserSessionStatusAPI.as_view(), name="browser-session"),
+                path("auth/session/login/", BrowserSessionLoginAPI.as_view(), name="browser-login"),
+                path("auth/session/logout/", BrowserSessionLogoutAPI.as_view(), name="browser-logout"),
                 path("auth/login/", LoginView.as_view(), name="rest_login"),
                 # URLs that require a user to be logged in with a valid session / token.
                 path("auth/logout/", LogoutView.as_view(), name="rest_logout"),
@@ -57,6 +68,9 @@ urlpatterns = [
                 path("auth/", include(("allauth.urls", "allauth"), namespace="legacy_allauth")),
                 # Accounts endpoints
                 path("accounts/", include("accounts.urls")),
+                path("learning/", include("learning.urls")),
+                path("telemetry/", include("telemetry.urls")),
+                path("gamification/", include("gamification.urls")),
             ]
         ),
     ),

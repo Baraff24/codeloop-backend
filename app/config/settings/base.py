@@ -37,6 +37,10 @@ INSTALLED_APPS = [
     "allauth.socialaccount.providers.google",  # Google OAuth2
     "allauth.socialaccount.providers.apple",  # Apple OAuth2
     "accounts",
+    "learning",
+    "gamification",
+    "telemetry",
+    "adaptation",
 ]
 
 MIDDLEWARE = [
@@ -189,11 +193,16 @@ LOGGING = {
 
 # Spectacular settings
 SPECTACULAR_SETTINGS = {
-    "TITLE": "Django Template",
-    "DESCRIPTION": "Django Template",
+    "TITLE": "CodeLoop API",
+    "DESCRIPTION": "Adaptive programming practice, feedback and progress.",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
-    # OTHER SETTINGS
+    "ENUM_NAME_OVERRIDES": {
+        "ExerciseDifficulty": "learning.models.DIFFICULTY_CHOICES",
+        "LearningSessionStatus": "learning.models.SessionStatus",
+        "LearningEventStatus": "telemetry.models.EventStatus",
+        "ReadinessStatus": ["ready", "unavailable"],
+    },
 }
 
 # Email
@@ -219,10 +228,15 @@ USE_TZ = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 SOCIALACCOUNT_QUERY_EMAIL = True
-ACCOUNT_LOGOUT_ON_GET = True
+ACCOUNT_LOGOUT_ON_GET = False
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
 ACCOUNT_UNIQUE_EMAIL = True
 ACCOUNT_SIGNUP_FIELDS = ["username*", "email*", "password1*", "password2*"]
 ACCOUNT_EMAIL_VERIFICATION = "mandatory"
+# Legacy REST authentication returns tokens. Browser sessions use the CSRF-protected session API.
+REST_AUTH = {"SESSION_LOGIN": False}
 ACCOUNT_LOGIN_METHODS = {"username", "email"}
 # redirect to the login page in case of authentication failure
 ACCOUNT_EMAIL_CONFIRMATION_EXPIRE_DAYS = 1
@@ -292,4 +306,15 @@ STATIC_ROOT = config("STATIC_ROOT", default=str(BASE_DIR / "staticfiles"))
 CELERY_BROKER_URL = config("CELERY_BROKER_URL", default="redis://redis:6379/0")
 CELERY_RESULT_BACKEND = config("CELERY_RESULT_BACKEND", default="redis://redis:6379/0")
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
-CELERY_BEAT_SCHEDULE = {}
+CELERY_BROKER_TRANSPORT_OPTIONS = {
+    "socket_connect_timeout": 0.15,
+    "socket_timeout": 0.15,
+    "retry_on_timeout": False,
+}
+CELERY_BEAT_SCHEDULE = {
+    "recover-pending-learning-events": {
+        "task": "adaptation.tasks.recover_pending_events",
+        "schedule": 10.0,
+        "options": {"expires": 10},
+    },
+}
