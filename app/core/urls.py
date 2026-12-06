@@ -1,6 +1,11 @@
-from accounts.views import JWTLoginView, JWTLogoutView, JWTRefreshView, csrf_token
+from accounts.views import (
+    BrowserEmailConfirmationView,
+    JWTLoginView,
+    JWTLogoutView,
+    JWTRefreshView,
+    csrf_token,
+)
 from dj_rest_auth.registration.views import (
-    ConfirmEmailView,
     RegisterView,
     ResendEmailVerificationView,
     VerifyEmailView,
@@ -10,12 +15,29 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
+from django.views.generic import TemplateView
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from .health import ReadinessAPI
 
+confirm_email = BrowserEmailConfirmationView.as_view()
+
 urlpatterns = [
     path("admin/", admin.site.urls),
+    # React owns these paths through the public proxy. The Django origin can render a fallback.
+    path(
+        "email-confirmation/confirmed",
+        TemplateView.as_view(
+            template_name="account/email_confirmation_result.html",
+            extra_context={"confirmed": True},
+        ),
+        name="email-confirmed",
+    ),
+    path(
+        "email-confirmation/invalid",
+        TemplateView.as_view(template_name="account/email_confirmation_result.html"),
+        name="email-confirmation-invalid",
+    ),
     path(
         "api/v1/",
         include(
@@ -38,7 +60,7 @@ urlpatterns = [
                 path("auth/registration/", RegisterView.as_view(), name="rest_register"),
                 path(
                     "auth/registration/account-confirm-email/<str:key>/",
-                    ConfirmEmailView.as_view(),
+                    confirm_email,
                     name="account_confirm_email",
                 ),
                 path(
@@ -60,8 +82,14 @@ urlpatterns = [
                     name="password_reset_confirm",
                 ),
                 # HTML account flows have their own prefix to avoid the REST login route.
+                path(
+                    "auth/account/confirm-email/<str:key>/",
+                    confirm_email,
+                    name="account_confirm_email",
+                ),
                 path("auth/account/", include("allauth.account.urls")),
                 # Keep the legacy email confirmation and password reset routes available.
+                path("auth/confirm-email/<str:key>/", confirm_email),
                 path(
                     "auth/",
                     include(("allauth.account.urls", "allauth"), namespace="legacy_allauth"),

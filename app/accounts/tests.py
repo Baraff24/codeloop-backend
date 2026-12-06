@@ -1,7 +1,9 @@
 from base64 import b64encode
+from time import time
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from allauth.account.models import EmailAddress
+from allauth.account.models import EmailAddress, EmailConfirmationHMAC
 from allauth.socialaccount.models import SocialApp
 from django.contrib.sites.models import Site
 from django.test import TestCase
@@ -416,14 +418,36 @@ class AuthenticationTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(mail.outbox), 0)
 
-    def test_email_confirmation_link_opens_working_login_page(self):
-        from allauth.account.models import EmailConfirmationHMAC
+    def test_email_confirmation_links_open_result_and_can_be_reopened(self):
+        for path in (
+            "/api/v1/auth/account/confirm-email/{key}/",
+            "/api/v1/auth/confirm-email/{key}/",
+            "/api/v1/auth/registration/account-confirm-email/{key}/",
+        ):
+            with self.subTest(path=path):
+                self.email.verified = False
+                self.email.save(update_fields=["verified"])
+                url = path.format(key=EmailConfirmationHMAC(self.email).key)
 
+                response = self.client.get(url, follow=True)
+                self.assertRedirects(response, "/email-confirmation/confirmed")
+                self.assertContains(response, "Email confirmed")
+                self.email.refresh_from_db()
+                self.assertTrue(self.email.verified)
+                self.assertRedirects(self.client.get(url), "/email-confirmation/confirmed")
+                self.assertNotIn("codeloop_jwt_refresh", response.cookies)
+
+    def test_invalid_or_expired_email_links_open_error_result(self):
         self.email.verified = False
-        self.email.save()
-        key = EmailConfirmationHMAC(self.email).key
-        response = self.client.get(reverse("account_confirm_email", args=[key]), follow=True)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.email.save(update_fields=["verified"])
+        with patch("django.core.signing.time.time", return_value=time() - 2 * 86400):
+            expired_key = EmailConfirmationHMAC(self.email).key
+        for key in ("invalid-key", expired_key):
+            with self.subTest(key=key):
+                response = self.client.get(
+                    reverse("account_confirm_email", args=[key]), follow=True
+                )
+                self.assertRedirects(response, "/email-confirmation/invalid")
+                self.assertContains(response, "Confirmation link unavailable")
         self.email.refresh_from_db()
-        self.assertTrue(self.email.verified)
-        self.assertIn("/api/v1/auth/account/login/", reverse("account_login"))
+        self.assertFalse(self.email.verified)

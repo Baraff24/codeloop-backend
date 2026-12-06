@@ -212,7 +212,12 @@ EMAIL_HOST = config("EMAIL_HOST", "localhost")
 EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", "")
 EMAIL_HOST_USER = config("EMAIL_HOST_USER", "")
 EMAIL_PORT = int(config("EMAIL_PORT", 587))
-EMAIL_USE_TLS = True
+EMAIL_USE_SSL = config("EMAIL_USE_SSL", default=False, cast=bool)
+EMAIL_USE_TLS = config("EMAIL_USE_TLS", default=not EMAIL_USE_SSL, cast=bool)
+EMAIL_TIMEOUT = config("EMAIL_TIMEOUT", default=10, cast=int)
+DEFAULT_FROM_EMAIL = (
+    config("DEFAULT_FROM_EMAIL", default="") or EMAIL_HOST_USER or "webmaster@localhost"
+)
 
 SITE_ID = config("SITE_ID", default=1, cast=int)
 

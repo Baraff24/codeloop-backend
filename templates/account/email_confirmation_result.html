@@ -1,0 +1,12 @@
+{% extends "account/base_entrance.html" %}
+
+{% block content %}
+    {% if confirmed %}
+        <h1>Email confirmed</h1>
+        <p>Your email address is verified. You can sign in to CodeLoop.</p>
+    {% else %}
+        <h1>Confirmation link unavailable</h1>
+        <p>This link is invalid or has expired. If you have already verified your email, you can sign in.</p>
+    {% endif %}
+    <p><a href="{% url 'account_login' %}">Go to sign in</a></p>
+{% endblock content %}

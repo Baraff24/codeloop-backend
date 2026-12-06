@@ -86,6 +86,7 @@ Use [`.env.example`](../.env.example) as the starting configuration for each env
 | `DOMAIN`, `CADDY_EMAIL` | Public hostname and certificate contact for Caddy |
 | `CODELOOP_FRONTEND_DIST` | Path to the React build directory, relative to Compose or absolute. Defaults to `../codeloop-frontend/dist`. |
 | `EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | Console mail in development or an SMTP connection for production |
+| `EMAIL_USE_SSL`, `EMAIL_USE_TLS`, `EMAIL_TIMEOUT`, `DEFAULT_FROM_EMAIL` | Implicit TLS or STARTTLS, connection timeout in seconds and sender address |
 | `SITE_ID` | Django Site record used by account flows. The default is 1 |
 
 For production, set a unique secret key and database credentials, use the public hostname and
@@ -107,6 +108,11 @@ docker compose -f docker-compose.prod.yml exec app python manage.py check --depl
 Run Django migrations before deploying the Simple JWT flow. The migration removes the
 previous custom JWT session table. API clients sign in again for a Simple JWT access token.
 Celery Beat runs Simple JWT's `flushexpiredtokens` command daily.
+
+For a domain mailbox hosted on Aruba, use the SMTP backend with `EMAIL_HOST=smtps.aruba.it`,
+`EMAIL_PORT=465`, `EMAIL_USE_SSL=True` and `EMAIL_USE_TLS=False`. Use the full mailbox address
+for `EMAIL_HOST_USER` and `DEFAULT_FROM_EMAIL`. Set `EMAIL_HOST_PASSWORD` to the mailbox
+password or its app password if two-step verification is enabled.
 
 Registration requires email verification. The existing account API's profile-completion
 endpoint uses first name, last name, telephone and gender. Account detail requests require a

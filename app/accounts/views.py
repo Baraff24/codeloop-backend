@@ -1,7 +1,12 @@
+from allauth.account import app_settings as account_settings
+from allauth.account.models import EmailAddress
+from allauth.account.views import ConfirmEmailView
 from dj_rest_auth.jwt_auth import get_refresh_view
 from dj_rest_auth.serializers import UserDetailsSerializer
 from dj_rest_auth.views import LoginView, LogoutView
+from django.core import signing
 from django.middleware.csrf import get_token
+from django.shortcuts import redirect
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
@@ -32,6 +37,30 @@ class JWTBearerScheme(OpenApiAuthenticationExtension):
 
     def get_security_definition(self, auto_schema):
         return {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
+
+
+@method_decorator(never_cache, name="dispatch")
+class BrowserEmailConfirmationView(ConfirmEmailView):
+    def get(self, *args, **kwargs):
+        response = super().get(*args, **kwargs)
+        if self.object is not None:
+            return response
+        return self.respond(self.was_already_confirmed(kwargs["key"]))
+
+    def respond(self, success):
+        return redirect("email-confirmed" if success else "email-confirmation-invalid")
+
+    @staticmethod
+    def was_already_confirmed(key):
+        if not account_settings.EMAIL_CONFIRMATION_HMAC:
+            return False
+        # Allauth resolves signed links only for unverified addresses.
+        max_age = account_settings.EMAIL_CONFIRMATION_EXPIRE_DAYS * 86400
+        try:
+            address_id = signing.loads(key, salt=account_settings.SALT, max_age=max_age)
+        except signing.BadSignature:
+            return False
+        return EmailAddress.objects.filter(pk=address_id, verified=True).exists()
 
 
 @extend_schema(
