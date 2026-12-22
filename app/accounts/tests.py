@@ -370,40 +370,66 @@ class AuthenticationTests(TestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
 
-    def test_password_reset_email_and_confirmation(self):
+    def request_reset(self, client, **extra):
         from django.core import mail
 
-        response = self.client.post(
-            reverse("rest_password_reset"),
-            {
-                "email": self.user.email,
-            },
-            format="json",
+        response = client.post(
+            reverse("rest_password_reset"), {"email": self.user.email}, format="json", **extra
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
         self.assertEqual(len(mail.outbox), 1)
-        url, params = find_email_link(mail.outbox[0].body, "password_reset_confirm")
-        uid = params["uidb64"]
-        token = params["token"]
-        browser_url = reverse(
-            "account_reset_password_from_key", kwargs={"uidb36": uid, "key": token}
-        )
-        self.assertIn(browser_url, mail.outbox[0].alternatives[0].content)
-        self.assertEqual(self.client.get(browser_url, follow=True).status_code, status.HTTP_200_OK)
-        new_password = "AnotherUniquePass!2026"
-        response = self.client.post(
-            url,
-            {
-                "uid": uid,
-                "token": token,
-                "new_password1": new_password,
-                "new_password2": new_password,
-            },
+        return mail.outbox[0]
+
+    def confirm_reset(self, client, uid, token, password):
+        return client.post(
+            reverse("password_reset_confirm", args=[uid, token]),
+            {"uid": uid, "token": token, "new_password1": password, "new_password2": password},
             format="json",
         )
+
+    def test_password_reset_link_opens_the_frontend_and_resets(self):
+        # No CSRF token: the React page posts to both endpoints without one.
+        client = APIClient(enforce_csrf_checks=True)
+        message = self.request_reset(client, HTTP_HOST="localhost:3000")
+        link = next(word for word in message.body.split() if "/reset-password/" in word)
+        parts = urlsplit(link)
+        self.assertEqual((parts.scheme, parts.netloc), ("http", "localhost:3000"))
+        _, page, uid, token = parts.path.split("/")
+        self.assertEqual(page, "reset-password")
+        html = message.alternatives[0].content
+        self.assertIn(f'href="{link}"', html)
+        self.assertNotIn("pixabay", html)
+
+        new_password = "AnotherUniquePass!2026"
+        response = self.confirm_reset(client, uid, token, new_password)
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(new_password))
+
+        # A used token is as invalid as a forged or expired one.
+        response = self.confirm_reset(client, uid, token, new_password)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json(), {"token": ["Invalid value"]})
+        response = self.confirm_reset(client, "zzzz", token, new_password)
+        self.assertEqual(response.json(), {"uid": ["Invalid value"]})
+
+    def test_expired_password_reset_token_is_rejected(self):
+        message = self.request_reset(self.client)
+        link = next(word for word in message.body.split() if "/reset-password/" in word)
+        uid, token = urlsplit(link).path.split("/")[2:]
+        with self.settings(PASSWORD_RESET_TIMEOUT=-1):
+            response = self.confirm_reset(self.client, uid, token, "AnotherUniquePass!2026")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json(), {"token": ["Invalid value"]})
+
+    def test_allauth_password_reset_pages_still_work(self):
+        from django.core import mail
+
+        response = self.client.post(reverse("account_reset_password"), {"email": self.user.email})
+        self.assertEqual(response.status_code, status.HTTP_302_FOUND)
+        path, _ = find_email_link(mail.outbox[0].body, "account_reset_password_from_key")
+        self.assertIn(path, mail.outbox[0].alternatives[0].content)
+        self.assertEqual(self.client.get(path, follow=True).status_code, status.HTTP_200_OK)
 
     def test_unknown_password_reset_email_does_not_expose_accounts(self):
         from django.core import mail

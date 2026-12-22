@@ -1,6 +1,11 @@
+from allauth.account.utils import user_pk_to_url_str
 from dj_rest_auth.app_settings import api_settings as rest_auth_settings
 from dj_rest_auth.jwt_auth import CookieTokenRefreshSerializer, JWTCookieAuthentication
-from dj_rest_auth.serializers import LoginSerializer, UserDetailsSerializer
+from dj_rest_auth.serializers import (
+    LoginSerializer,
+    PasswordResetSerializer,
+    UserDetailsSerializer,
+)
 from rest_framework import serializers
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
@@ -17,6 +22,16 @@ class EmailLoginSerializer(LoginSerializer):
     password = serializers.CharField(
         trim_whitespace=False, write_only=True, style={"input_type": "password"}
     )
+
+
+def frontend_password_reset_url(request, user, temp_key):
+    # React serves this page on the public origin the request came through.
+    return request.build_absolute_uri(f"/reset-password/{user_pk_to_url_str(user)}/{temp_key}")
+
+
+class BrowserPasswordResetSerializer(PasswordResetSerializer):
+    def get_email_options(self):
+        return {"url_generator": frontend_password_reset_url}
 
 
 class BrowserRefreshToken(RefreshToken):

@@ -23,12 +23,17 @@ Run one Beat scheduler per deployment.
 
 1. Open [Django admin](http://localhost:8000/admin/) as a staff account with content permissions.
 2. Create an **Exercise** as a draft. Choose a topic slug, exercise kind, difficulty from 1 to 3
-   and base XP. Enter the prompt and the authored solution.
+   and base XP. Enter the prompt, the authored solution and the explanation.
 3. Create **Hints** for the draft, with order values starting at 1. Each order value is unique
    within that exercise.
 4. Activate the exercise. Its content and hints form a published version. To revise one, publish
    a new exercise row and archive the previous row by clearing **Is active**. The previous row
    keeps its original completions, XP and referenced hints.
+
+Write the **Prompt** as one instruction paragraph, a blank line, then only code. The frontend
+depends on this shape. A guided completion has exactly one `___` in its code and a quiz has
+none. The **Explanation** says in one to three sentences why the solution works. Learners see it
+after a correct answer.
 
 For a **code quiz**, set **Options** and **Answer spec** to JSON values such as these.
 
@@ -48,7 +53,17 @@ characters of a Python string.
 {"accepted_answers":[":3","0:3"]}
 ```
 
-The demo seed publishes eight authored exercises. Use
+Both kinds accept an optional `feedback` object in **Answer spec**, which maps a wrong answer
+to a message of at most 200 characters. Quiz keys are wrong option ids. Guided keys are wrong
+texts, normalized like answers, and may not equal an accepted answer.
+
+```json
+{"correct_option":"b","feedback":{"a":"Do all the operators have the same priority?"}}
+```
+
+The demo seed publishes 32 authored exercises in five topics (`python-basics`, `strings`,
+`lists`, `loops`, `functions`) across three levels, and archives the eight from the first
+version. Use
 `docker compose exec app python manage.py seed_codeloop` to install them.
 `--demo-user` additionally creates a verified learner in the development profile when
 `CODELOOP_DEMO_PASSWORD` is supplied for account creation.
@@ -120,7 +135,9 @@ completed profile, and user listing is reserved for superusers. The allauth brow
 live under `/api/v1/auth/account/`. Login uses an email address and password across the browser
 API, account pages and Django admin. Google OAuth is paused. The console email backend is
 sufficient for local verification links. `LOGIN_URL` and `LOGIN_REDIRECT_URL` control the HTML
-account flow. The password reset email links to the allauth browser page.
+account flow. A password reset requested through the API emails a link to the React
+page `/reset-password/{uid}/{token}` on the requesting origin. A reset requested from the allauth
+browser pages links to the allauth page.
 
 Back up PostgreSQL and media before an existing deployment upgrade. A PostgreSQL 16 template
 deployment requires a logical dump and restore into a fresh PostgreSQL 18 volume. The original

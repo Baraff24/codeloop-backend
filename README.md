@@ -34,7 +34,7 @@ in your shell and run the seed again.
 docker compose exec -e CODELOOP_DEMO_PASSWORD app python manage.py seed_codeloop --demo-user
 ```
 
-Sign in with `demo@codeloop.example` and your chosen password. The catalog contains eight exercises in `python-basics` across three
+Sign in with `demo@codeloop.example` and your chosen password. The catalog contains 32 exercises in five topics across three
 difficulty levels. Seed runs preserve existing exercise versions and the demo password. Use
 `docker compose exec app python manage.py createsuperuser` to create a separate admin account.
 Give it an email address and use that email to sign in to Django admin.

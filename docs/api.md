@@ -46,6 +46,8 @@ token in the cookie.
 | `POST /auth/login/` | 200 | Issues an access JWT and sets the refresh cookie |
 | `POST /auth/token/refresh/` | 200 | Rotates the refresh cookie and issues a new access JWT |
 | `POST /auth/logout/` | 200 | Blacklists the refresh token and clears its cookie |
+| `POST /auth/password-reset/` | 200 | Emails a [reset link](#reset-a-password) when the address belongs to an account |
+| `POST /auth/password-reset-confirm/{uid}/{token}/` | 200 | Sets the new password |
 | `GET /learning/exercises/` | 200 | Lists active exercises, filtered by optional `topic` and `difficulty` |
 | `GET /learning/exercises/{id}/` | 200 | Returns a single active exercise with public options |
 | `POST /learning/sessions/` | 201 | Opens a session with an optional `topic` and the learner's initial difficulty |
@@ -84,7 +86,10 @@ The IDs below are illustrative. Obtain real IDs from the session and exercise en
 - Keep the original UUID and exact input when retrying the same request after a timeout.
   Generate a new UUID for a new answer. A changed answer or exercise with the same key
   returns HTTP 409.
-- The response includes `outcome`, `feedback`, `first_completion`, `xp_awarded` and `event_id`.
+- The response includes `outcome`, `feedback`, `explanation`, `first_completion`, `xp_awarded`
+  and `event_id`. An incorrect answer gets the message authored for that mistake, or a generic
+  one. `explanation` says why the solution works. It is filled only when `outcome` is `CORRECT`
+  and is `""` otherwise. Exercise endpoints never return feedback or explanations.
   Its `adaptation_status: PENDING` represents submission acceptance. Poll the event for the
   current status.
 
@@ -103,6 +108,30 @@ exercise. Use filtered event history when reopening an exercise.
 Stop automatic polling when the event is processed, fails, or the learner leaves the screen.
 An event can remain pending behind a failed predecessor. In that case, `blocked_by_event_id`
 identifies the event that requires [operator intervention](operations.md#recover-a-blocked-session).
+
+### Reset a password
+
+1. Post `{"email": "..."}` to `/auth/password-reset/`. The response is HTTP 200 with
+   `{"detail": "Password reset e-mail has been sent."}`, also for an unknown address, which
+   gets no mail. A malformed or missing address returns 400 with `{"email": ["..."]}`.
+2. The mail links to the React page `/reset-password/{uid}/{token}` on the origin that sent
+   the request.
+3. From that page, post to `/auth/password-reset-confirm/{uid}/{token}/`. The body must repeat
+   `uid` and `token` next to the two passwords.
+
+```json
+{"uid": "1", "token": "<token>", "new_password1": "<password>", "new_password2": "<password>"}
+```
+
+Success is HTTP 200 with `{"detail": "Password has been reset with the new password."}`.
+Errors are HTTP 400 and keyed by field, each with a list of messages:
+
+- A used, expired or altered token returns `{"token": ["Invalid value"]}`.
+- An unreadable or unknown `uid` returns `{"uid": ["Invalid value"]}`.
+- A rejected or mismatched password returns `{"new_password2": ["..."]}`.
+
+Neither endpoint needs the CSRF header or a JWT. Omit `Authorization`: an expired access token
+in that header returns 401.
 
 ### Common error responses
 
