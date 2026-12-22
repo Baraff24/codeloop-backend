@@ -1,8 +1,12 @@
+import logging
+
 from allauth.account.utils import user_pk_to_url_str
 from dj_rest_auth.app_settings import api_settings as rest_auth_settings
 from dj_rest_auth.jwt_auth import CookieTokenRefreshSerializer, JWTCookieAuthentication
+from dj_rest_auth.registration.serializers import RegisterSerializer
 from dj_rest_auth.serializers import (
     LoginSerializer,
+    PasswordResetConfirmSerializer,
     PasswordResetSerializer,
     UserDetailsSerializer,
 )
@@ -14,6 +18,8 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import User
 from .permissions import has_verified_email
+
+logger = logging.getLogger(__name__)
 
 
 class EmailLoginSerializer(LoginSerializer):
@@ -32,6 +38,24 @@ def frontend_password_reset_url(request, user, temp_key):
 class BrowserPasswordResetSerializer(PasswordResetSerializer):
     def get_email_options(self):
         return {"url_generator": frontend_password_reset_url}
+
+    def save(self):
+        try:
+            super().save()
+        except OSError as error:  # includes smtplib.SMTPException
+            # Same answer as for an unknown address. No traceback: SMTP errors quote the address.
+            logger.error("Password reset mail failed: %s", type(error).__name__)
+
+
+# Passwords are stored as typed, like EmailLoginSerializer reads them.
+class BrowserPasswordResetConfirmSerializer(PasswordResetConfirmSerializer):
+    new_password1 = serializers.CharField(max_length=128, trim_whitespace=False)
+    new_password2 = serializers.CharField(max_length=128, trim_whitespace=False)
+
+
+class BrowserRegisterSerializer(RegisterSerializer):
+    password1 = serializers.CharField(write_only=True, trim_whitespace=False)
+    password2 = serializers.CharField(write_only=True, trim_whitespace=False)
 
 
 class BrowserRefreshToken(RefreshToken):

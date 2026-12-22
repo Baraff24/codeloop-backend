@@ -243,6 +243,10 @@ ACCOUNT_EMAIL_VERIFICATION = "mandatory"
 REST_AUTH = {
     "LOGIN_SERIALIZER": "accounts.serializers.EmailLoginSerializer",
     "PASSWORD_RESET_SERIALIZER": "accounts.serializers.BrowserPasswordResetSerializer",
+    "PASSWORD_RESET_CONFIRM_SERIALIZER": (
+        "accounts.serializers.BrowserPasswordResetConfirmSerializer"
+    ),
+    "REGISTER_SERIALIZER": "accounts.serializers.BrowserRegisterSerializer",
     "JWT_TOKEN_CLAIMS_SERIALIZER": "accounts.serializers.BrowserTokenObtainPairSerializer",
     "TOKEN_MODEL": None,
     "SESSION_LOGIN": False,

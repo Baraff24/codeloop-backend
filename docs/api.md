@@ -113,7 +113,8 @@ identifies the event that requires [operator intervention](operations.md#recover
 
 1. Post `{"email": "..."}` to `/auth/password-reset/`. The response is HTTP 200 with
    `{"detail": "Password reset e-mail has been sent."}`, also for an unknown address, which
-   gets no mail. A malformed or missing address returns 400 with `{"email": ["..."]}`.
+   gets no mail. A mail server failure returns the same 200 and is logged.
+   A malformed or missing address returns 400 with `{"email": ["..."]}`.
 2. The mail links to the React page `/reset-password/{uid}/{token}` on the host that received
    the request. Call the endpoint through the same-origin proxy, or the link points at Django.
 3. From that page, post to `/auth/password-reset-confirm/{uid}/{token}/`. The body must repeat
@@ -122,6 +123,8 @@ identifies the event that requires [operator intervention](operations.md#recover
 ```json
 {"uid": "1", "token": "<token>", "new_password1": "<password>", "new_password2": "<password>"}
 ```
+
+Registration and reset store passwords exactly as typed, including leading and trailing spaces.
 
 Success is HTTP 200 with `{"detail": "Password has been reset with the new password."}`.
 Errors are HTTP 400 and keyed by field, each with a list of messages:

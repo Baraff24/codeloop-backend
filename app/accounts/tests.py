@@ -1,4 +1,5 @@
 from base64 import b64encode
+from smtplib import SMTPRecipientsRefused
 from time import time
 from unittest.mock import patch
 from urllib.parse import urlsplit
@@ -412,6 +413,59 @@ class AuthenticationTests(TestCase):
         self.assertEqual(response.json(), {"token": ["Invalid value"]})
         response = self.confirm_reset(client, "zzzz", token, new_password)
         self.assertEqual(response.json(), {"uid": ["Invalid value"]})
+
+    def assert_login_keeps_spaces(self, email, password):
+        response = self.client.post(
+            reverse("rest_login"), {"email": email, "password": password}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+
+    def test_registration_stores_the_password_as_typed(self):
+        password = f" {self.password} "
+        response = self.client.post(
+            reverse("rest_register"),
+            {
+                "username": "spaced",
+                "email": "spaced@example.com",
+                "password1": password,
+                "password2": password,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        EmailAddress.objects.filter(email="spaced@example.com").update(verified=True)
+        self.assert_login_keeps_spaces("spaced@example.com", password)
+
+    def test_password_reset_stores_the_password_as_typed(self):
+        message = self.request_reset(self.client)
+        link = next(word for word in message.body.split() if "/reset-password/" in word)
+        uid, token = urlsplit(link).path.split("/")[2:]
+        password = " AnotherUniquePass!2026 "
+        response = self.confirm_reset(self.client, uid, token, password)
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assert_login_keeps_spaces(self.user.email, password)
+
+    def test_password_reset_mail_failure_answers_like_an_unknown_address(self):
+        url = reverse("rest_password_reset")
+        unknown = self.client.post(url, {"email": "unknown@example.com"}, format="json")
+        for error in (SMTPRecipientsRefused({self.user.email: (550, b"no")}), TimeoutError()):
+            with (
+                self.subTest(error=type(error).__name__),
+                patch(
+                    "django.core.mail.backends.locmem.EmailBackend.send_messages",
+                    side_effect=error,
+                ) as send,
+                self.assertLogs("accounts.serializers", "ERROR") as logs,
+            ):
+                response = self.client.post(url, {"email": self.user.email}, format="json")
+                send.assert_called_once()
+                self.assertEqual(
+                    (response.status_code, response.json()),
+                    (unknown.status_code, unknown.json()),
+                )
+                output = "\n".join(logs.output)
+                self.assertNotIn("/reset-password/", output)
+                self.assertNotIn(self.user.email, output)
 
     def test_expired_password_reset_token_is_rejected(self):
         message = self.request_reset(self.client)
