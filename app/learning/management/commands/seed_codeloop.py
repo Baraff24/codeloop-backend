@@ -51,6 +51,8 @@ def completion(key, title, topic, difficulty, prompt, accepted, *, feedback, hin
     )
 
 
+# Published exercises are frozen: editing one here changes nothing where it is already seeded.
+# To change one, give it a new key and archive the row of the old key in handle().
 EXERCISES = (
     # Level 1
     quiz(

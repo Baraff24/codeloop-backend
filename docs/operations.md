@@ -68,6 +68,10 @@ version. Use
 `--demo-user` additionally creates a verified learner in the development profile when
 `CODELOOP_DEMO_PASSWORD` is supplied for account creation.
 
+Run the command again after an upgrade that changes the catalogue. New exercises count as
+unsolved; earned XP stays. Published exercises are frozen, so editing a seeded exercise in the
+code does not change databases that already have it: add it under a new key and archive the old one.
+
 ## Recover a blocked session
 
 A pending event survives a Redis outage in PostgreSQL. Once Redis, the worker and Beat are

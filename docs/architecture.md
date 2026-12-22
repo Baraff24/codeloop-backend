@@ -52,7 +52,8 @@ sequenceDiagram
    `(session, submission_key)`. An exact replay returns the persisted result even after the
    session closes. A changed exercise or answer with the same key returns HTTP 409.
 2. [The answer check](../app/learning/services.py) compares a quiz option ID or guided completion
-   with the authored solution. It compares strings and returns feedback on correctness.
+   with the authored solution. It compares strings and returns the feedback authored for that
+   wrong answer, or a generic message. Only a correct attempt returns the explanation.
 3. [`ExerciseProgress`](../app/gamification/models.py) records the first correct completion.
    PostgreSQL enforces one completion per learner and exercise version, including requests from
    different sessions. Total XP is the sum of those records.
