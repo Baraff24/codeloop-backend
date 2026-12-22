@@ -19,6 +19,11 @@ class SessionStatus(models.TextChoices):
 DIFFICULTY_CHOICES = ((1, "1"), (2, "2"), (3, "3"))
 
 
+def normalize_answer(answer):
+    # Preserve whitespace inside the answer, including indentation on later lines.
+    return answer.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
 def difficulty_field(default=None):
     options = {} if default is None else {"default": default}
     return models.PositiveSmallIntegerField(choices=DIFFICULTY_CHOICES, **options)
@@ -49,6 +54,7 @@ class Exercise(models.Model):
         "options",
         "answer_spec",
         "base_xp",
+        "explanation",
     )
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -60,6 +66,7 @@ class Exercise(models.Model):
     options = models.JSONField(default=list, blank=True)
     answer_spec = models.JSONField()
     base_xp = models.PositiveSmallIntegerField(default=10)
+    explanation = models.TextField(blank=True, default="")
     is_active = models.BooleanField(default=False)
     published_at = models.DateTimeField(null=True, editable=False)
 
@@ -83,6 +90,7 @@ class Exercise(models.Model):
         super().clean()
         if not isinstance(self.answer_spec, dict):
             raise ValidationError({"answer_spec": "Use a JSON object."})
+        spec_keys = set(self.answer_spec) - {"feedback"}
         if self.kind == ExerciseKind.CODE_QUIZ:
             if not isinstance(self.options, list) or not 2 <= len(self.options) <= 10:
                 raise ValidationError(
@@ -104,7 +112,7 @@ class Exercise(models.Model):
                 identifiers.add(option["id"])
             correct = self.answer_spec.get("correct_option")
             if (
-                set(self.answer_spec) != {"correct_option"}
+                spec_keys != {"correct_option"}
                 or not isinstance(correct, str)
                 or correct not in identifiers
             ):
@@ -114,7 +122,7 @@ class Exercise(models.Model):
             if self.options != []:
                 raise ValidationError({"options": "Leave options empty for a guided completion."})
             if (
-                set(self.answer_spec) != {"accepted_answers"}
+                spec_keys != {"accepted_answers"}
                 or not isinstance(accepted, list)
                 or not 1 <= len(accepted) <= 20
                 or any(
@@ -123,6 +131,30 @@ class Exercise(models.Model):
                 )
             ):
                 raise ValidationError({"answer_spec": "Provide 1 to 20 accepted answer strings."})
+        if "feedback" in self.answer_spec:
+            self._clean_feedback(self.answer_spec["feedback"])
+
+    def _clean_feedback(self, feedback):
+        limit = Attempt._meta.get_field("feedback").max_length
+        if not isinstance(feedback, dict) or any(
+            not isinstance(message, str) or not message.strip() or len(message) > limit
+            for message in feedback.values()
+        ):
+            raise ValidationError(
+                {"answer_spec": f"Feedback maps wrong answers to 1 to {limit} characters."}
+            )
+        if self.kind == ExerciseKind.CODE_QUIZ:
+            wrong = {option["id"] for option in self.options}
+            wrong.discard(self.answer_spec["correct_option"])
+            if not set(feedback) <= wrong:
+                raise ValidationError({"answer_spec": "Key quiz feedback by wrong option ids."})
+        else:
+            keys = {normalize_answer(key) for key in feedback}
+            accepted = {normalize_answer(a) for a in self.answer_spec["accepted_answers"]}
+            if "" in keys or len(keys) != len(feedback) or keys & accepted:
+                raise ValidationError(
+                    {"answer_spec": "Key feedback by distinct, nonblank wrong answers."}
+                )
 
     @transaction.atomic
     def save(self, *args, **kwargs):

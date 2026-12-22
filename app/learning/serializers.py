@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from rest_framework import serializers
 from telemetry.models import EventStatus
 
-from .models import Attempt, Exercise, LearningSession
+from .models import Attempt, AttemptOutcome, Exercise, LearningSession
 
 
 class StrictSerializer(serializers.Serializer):
@@ -83,6 +83,11 @@ class AttemptSerializer(serializers.ModelSerializer):
         choices=EventStatus.choices, default=EventStatus.PENDING
     )
     received_at = serializers.DateTimeField(format="iso-8601")
+    explanation = serializers.SerializerMethodField()
+
+    def get_explanation(self, attempt) -> str:
+        # The explanation gives the solution away, so only a correct answer unlocks it.
+        return attempt.exercise.explanation if attempt.outcome == AttemptOutcome.CORRECT else ""
 
     class Meta:
         model = Attempt
@@ -93,6 +98,7 @@ class AttemptSerializer(serializers.ModelSerializer):
             "submission_key",
             "outcome",
             "feedback",
+            "explanation",
             "first_completion",
             "xp_awarded",
             "event_id",

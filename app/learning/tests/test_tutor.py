@@ -2,7 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from adaptation.models import AdaptationAction, AdaptationDecision
 from adaptation.services import process_event, recoverable_heads, requeue_failed
@@ -333,6 +333,78 @@ class TutorApiTests(TestCase):
             self.send_attempt(self.attempt_payload("foo\n    bar")).data["xp_awarded"], 0
         )
 
+    def publish_with_feedback(self, kind=ExerciseKind.CODE_QUIZ):
+        item = exercise("Draft", kind=kind)
+        item.pk, item.published_at, item.is_active = uuid4(), None, False
+        item._state.adding = True
+        key = "b" if kind == ExerciseKind.CODE_QUIZ else " bar "
+        item.answer_spec = {**item.answer_spec, "feedback": {key: "Look again."}}
+        item.explanation = "Because."
+        item.is_active = True
+        item.save()
+        return item
+
+    def test_wrong_answers_get_specific_feedback_without_the_explanation(self):
+        for kind, wrong, right in [
+            (ExerciseKind.CODE_QUIZ, "b", "a"),
+            (ExerciseKind.GUIDED_COMPLETION, "bar\r\n", "foo\n    bar"),
+        ]:
+            with self.subTest(kind=kind):
+                self.exercise = self.publish_with_feedback(kind)
+                detail = self.client.get(
+                    reverse("learning:exercise-detail", args=[self.exercise.pk])
+                ).data
+                self.assertNotIn("Look again.", str(detail))
+                self.assertNotIn("Because.", str(detail))
+
+                payload = self.attempt_payload(wrong)
+                incorrect = self.send_attempt(payload)
+                self.assertEqual(incorrect.data["feedback"], "Look again.")
+                self.assertEqual(incorrect.data["explanation"], "")
+                self.assertEqual(self.send_attempt(payload).data, incorrect.data)
+
+                payload = self.attempt_payload(right)
+                correct = self.send_attempt(payload)
+                self.assertEqual(correct.data["feedback"], "Correct. Well done!")
+                self.assertEqual(correct.data["explanation"], "Because.")
+                replay = self.send_attempt(payload)
+                self.assertEqual(replay.status_code, 200)
+                self.assertEqual(replay.data, correct.data)
+
+        other = self.send_attempt(self.attempt_payload("something else"))
+        self.assertEqual(other.data["feedback"], "That answer does not match. Try again.")
+
+    def test_feedback_is_validated_and_explanation_is_frozen(self):
+        quiz_spec = {"correct_option": "a"}
+        guided_spec = {"accepted_answers": ["x"]}
+        options = self.exercise.options
+        for kind, spec, feedback in [
+            (ExerciseKind.CODE_QUIZ, quiz_spec, {"a": "The correct option"}),
+            (ExerciseKind.CODE_QUIZ, quiz_spec, {"z": "Unknown option"}),
+            (ExerciseKind.CODE_QUIZ, quiz_spec, {"b": " "}),
+            (ExerciseKind.CODE_QUIZ, quiz_spec, {"b": "x" * 201}),
+            (ExerciseKind.CODE_QUIZ, quiz_spec, {"b": 1}),
+            (ExerciseKind.CODE_QUIZ, quiz_spec, ["b"]),
+            (ExerciseKind.GUIDED_COMPLETION, guided_spec, {" x\r\n": "Accepted answer"}),
+            (ExerciseKind.GUIDED_COMPLETION, guided_spec, {"  ": "Blank answer"}),
+            (ExerciseKind.GUIDED_COMPLETION, guided_spec, {"y": "One", "y ": "Two"}),
+        ]:
+            item = Exercise(
+                title="Draft",
+                topic=TOPIC,
+                difficulty=1,
+                prompt="Prompt",
+                kind=kind,
+                options=options if kind == ExerciseKind.CODE_QUIZ else [],
+                answer_spec={**spec, "feedback": feedback},
+            )
+            with self.subTest(feedback=feedback), self.assertRaises(ValidationError) as raised:
+                item.full_clean()
+            self.assertIn("answer_spec", raised.exception.message_dict)
+        self.exercise.explanation = "Changed"
+        with self.assertRaises(ValidationError):
+            self.exercise.save()
+
     def test_hint_request_replay_order_and_exhaustion(self):
         first_payload = self.hint_payload()
         first = self.request_hint(first_payload)
@@ -375,14 +447,39 @@ class TutorApiTests(TestCase):
         with self.assertRaises(ValidationError):
             self.exercise.hints.first().delete()
 
+    def test_seed_archives_the_first_catalogue_version(self):
+        old = exercise("Old arithmetic")
+        v1 = uuid5(NAMESPACE_URL, "codeloop-demo/python-basics/v1/arithmetic")
+        previous = Exercise.objects.create(
+            pk=v1,
+            title="01. Arithmetic order",
+            topic="python-basics",
+            difficulty=1,
+            kind=ExerciseKind.CODE_QUIZ,
+            prompt="Prompt",
+            options=old.options,
+            answer_spec=old.answer_spec,
+            is_active=True,
+        )
+        call_command("seed_codeloop", verbosity=0)
+        previous.refresh_from_db()
+        old.refresh_from_db()
+        self.assertFalse(previous.is_active)
+        self.assertTrue(old.is_active)
+        first = Exercise.objects.filter(is_active=True, topic="python-basics").first()
+        self.assertEqual(first.title, "01. Arithmetic order")
+        self.assertEqual(first.answer_spec["correct_option"], "b")
+        self.assertIn("a", first.answer_spec["feedback"])
+
     @override_settings(DEBUG=True)
     def test_seed_is_idempotent_and_demo_email_is_verified(self):
         with patch.dict("os.environ", {"CODELOOP_DEMO_PASSWORD": "unique-local-demo-421!"}):
             call_command("seed_codeloop", "--demo-user", verbosity=0)
             call_command("seed_codeloop", "--demo-user", verbosity=0)
-        demo_exercises = Exercise.objects.filter(topic="python-basics", is_active=True)
-        self.assertEqual(demo_exercises.count(), 8)
-        self.assertEqual(Hint.objects.filter(exercise__in=demo_exercises).count(), 16)
+        demo_exercises = Exercise.objects.filter(title__regex=r"^\d\d\. ", is_active=True)
+        self.assertEqual(demo_exercises.count(), 32)
+        self.assertEqual(Exercise.objects.count(), 33)  # The 32 and this class's fixture.
+        self.assertGreaterEqual(Hint.objects.filter(exercise__in=demo_exercises).count(), 64)
         self.assertTrue(
             EmailAddress.objects.filter(user__username="codeloop-demo", verified=True).exists()
         )

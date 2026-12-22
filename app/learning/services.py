@@ -4,7 +4,15 @@ from gamification.models import ExerciseProgress
 from rest_framework.exceptions import APIException, ValidationError
 from telemetry.models import EventKind, EventSource, LearningEvent
 
-from .models import Attempt, AttemptOutcome, Exercise, ExerciseKind, LearningSession, SessionStatus
+from .models import (
+    Attempt,
+    AttemptOutcome,
+    Exercise,
+    ExerciseKind,
+    LearningSession,
+    SessionStatus,
+    normalize_answer,
+)
 
 
 class LearningConflict(APIException):
@@ -28,20 +36,25 @@ def get_active_exercise(session, exercise_id):
     return get_object_or_404(exercises, pk=exercise_id)
 
 
-def _normalize(answer):
-    # Preserve whitespace inside the answer, including indentation on later lines.
-    return answer.replace("\r\n", "\n").replace("\r", "\n").strip()
-
-
 def _is_correct(exercise, answer):
     if exercise.kind == ExerciseKind.CODE_QUIZ:
         if answer not in {option["id"] for option in exercise.options}:
             raise ValidationError({"answer": "Submit one of the listed option IDs."})
         return answer == exercise.answer_spec["correct_option"]
 
-    return _normalize(answer) in {
-        _normalize(value) for value in exercise.answer_spec["accepted_answers"]
+    return normalize_answer(answer) in {
+        normalize_answer(value) for value in exercise.answer_spec["accepted_answers"]
     }
+
+
+def _feedback(exercise, answer, correct):
+    if correct:
+        return "Correct. Well done!"
+    messages = {
+        normalize_answer(key): message
+        for key, message in exercise.answer_spec.get("feedback", {}).items()
+    }
+    return messages.get(normalize_answer(answer), "That answer does not match. Try again.")
 
 
 @transaction.atomic
@@ -49,7 +62,7 @@ def submit_attempt(user, session_id, exercise_id, answer, submission_key):
     session = get_locked_session(user, session_id)
     # A retry returns the committed result even if the session has since closed.
     existing = (
-        Attempt.objects.select_related("event")
+        Attempt.objects.select_related("event", "exercise")
         .filter(session=session, submission_key=submission_key)
         .first()
     )
@@ -77,7 +90,7 @@ def submit_attempt(user, session_id, exercise_id, answer, submission_key):
         submission_key=submission_key,
         answer=answer,
         outcome=AttemptOutcome.CORRECT if correct else AttemptOutcome.INCORRECT,
-        feedback="Correct. Well done!" if correct else "That answer does not match. Try again.",
+        feedback=_feedback(exercise, answer, correct),
         first_completion=first_completion,
         xp_awarded=xp_awarded,
     )
