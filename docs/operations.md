@@ -136,7 +136,8 @@ live under `/api/v1/auth/account/`. Login uses an email address and password acr
 API, account pages and Django admin. Google OAuth is paused. The console email backend is
 sufficient for local verification links. `LOGIN_URL` and `LOGIN_REDIRECT_URL` control the HTML
 account flow. A password reset requested through the API emails a link to the React
-page `/reset-password/{uid}/{token}` on the requesting origin. A reset requested from the allauth
+page `/reset-password/{uid}/{token}` on the host that received the
+request, so call the endpoint through the same-origin proxy. A reset requested from the allauth
 browser pages links to the allauth page.
 
 Back up PostgreSQL and media before an existing deployment upgrade. A PostgreSQL 16 template

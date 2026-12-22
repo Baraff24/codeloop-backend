@@ -9,6 +9,24 @@ from django.test import TestCase
 from learning.models import Exercise, ExerciseKind, normalize_answer
 
 TOPICS = {"python-basics", "strings", "lists", "loops", "functions"}
+# What each guided exercise must print (or evaluate to), by its title number.
+EXPECTED = {
+    "02": "7",
+    "05": "HELLO",
+    "07": "[1, 2, 3]",
+    "09": "4\n5\n6",
+    "11": "8",
+    "13": "42",
+    "15": "pyt",
+    "18": "[1, 2, 3]",
+    "20": "6",
+    "22": "8",
+    "24": "guest",
+    "25": "nohtyp",
+    "27": "[0, 2, 4, 6, 8]",
+    "30": "0 a\n1 b",
+    "32": "1",
+}
 
 
 def run(code):
@@ -80,10 +98,14 @@ class CatalogueContentTests(TestCase):
             with self.subTest(item.title):
                 code = self.code_of(item)
                 accepted = item.answer_spec["accepted_answers"]
-                expected = run(code.replace("___", accepted[0]))
-                self.assertIsNone(expected[2])
+                self.assertLessEqual(len(accepted), 20)
+                self.assertEqual(len(set(accepted)), len(accepted))
+                expected = EXPECTED[item.title[:2]]
                 for answer in accepted:
-                    self.assertEqual(run(code.replace("___", answer)), expected, answer)
+                    output, value, error = run(code.replace("___", answer))
+                    self.assertIsNone(error, answer)
+                    # 27 is a bare expression, so its result is the value instead of output.
+                    self.assertEqual(output or value, expected, answer)
                 for answer in item.answer_spec["feedback"]:
                     wrong = run(code.replace("___", normalize_answer(answer)))
-                    self.assertNotEqual(wrong, expected, answer)
+                    self.assertTrue(wrong[2] or (wrong[0] or wrong[1]) != expected, answer)

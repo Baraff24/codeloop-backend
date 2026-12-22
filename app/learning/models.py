@@ -131,7 +131,8 @@ class Exercise(models.Model):
                 )
             ):
                 raise ValidationError({"answer_spec": "Provide 1 to 20 accepted answer strings."})
-        if "feedback" in self.answer_spec:
+        # Only a known kind has had its spec validated above.
+        if "feedback" in self.answer_spec and self.kind in ExerciseKind.values:
             self._clean_feedback(self.answer_spec["feedback"])
 
     def _clean_feedback(self, feedback):

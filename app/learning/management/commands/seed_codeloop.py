@@ -125,10 +125,11 @@ EXERCISES = (
         1,
         "Fill the blank with a method name that prints `HELLO`.\n\n"
         'word = "hello"\nprint(word.___())',
-        ["upper"],
+        ["upper", "swapcase"],
         feedback={
-            "capitalize": "That method changes only part of the text. Every letter must change.",
-            "title": "That method changes the first letter of each word only.",
+            "capitalize": "That method uppercases only the first letter of the text. Every letter must "
+            "change.",
+            "title": "That method uppercases only the first letter of each word.",
         },
         hints=("Strings have methods that change letter case.", "Think of the word uppercase."),
         why="`str.upper` returns a new string with every letter converted to uppercase.",
@@ -250,7 +251,8 @@ EXERCISES = (
         "13. Text to number",
         "python-basics",
         2,
-        "Fill the blank with a function name so that this prints `42`.\n\n"
+        "Fill the blank with a function that turns the text into a whole number, so that this "
+        "prints `42`.\n\n"
         'age = "41"\nprint(___(age) + 1)',
         ["int"],
         feedback={
@@ -283,7 +285,20 @@ EXERCISES = (
         2,
         'Fill the blank with a slice that takes the first three characters.\n\nword = "python"\n'
         "print(word[___])",
-        [":3", "0:3", ": 3", "0 : 3", "0: 3", ":3:", "0:3:"],
+        [
+            ":3",
+            "0:3",
+            ": 3",
+            "0 : 3",
+            "0: 3",
+            ":3:",
+            "0:3:",
+            "0 :3",
+            ":-3",
+            "0:-3",
+            ":3:1",
+            "0:3:1",
+        ],
         feedback={
             "3": "A single index picks one character. You need a range of them.",
             "0:2": "Remember that the stop index is left out of the result.",
@@ -321,7 +336,7 @@ EXERCISES = (
         },
         hints=(
             "Negative indexes count from the end.",
-            "There is no `-0`, so counting starts at 1.",
+            "`-0` is the same as `0`, so counting from the end starts at `-1`.",
         ),
         why="Index `-1` refers to the last element of a list.",
     ),
@@ -411,7 +426,7 @@ EXERCISES = (
         ("True True", "True False", "False False"),
         "b",
         feedback={
-            "a": "Two list displays were written. How many list objects does that make?",
+            "a": "`[1]` is written twice. How many list objects does that make?",
             "c": "`==` does not ask whether two names refer to one object.",
         },
         hints=("`==` compares contents.", "`is` asks whether both names refer to one object."),
@@ -441,7 +456,7 @@ EXERCISES = (
         3,
         'Fill the blank with a slice that prints the word backwards.\n\nword = "python"\n'
         "print(word[___])",
-        ["::-1", ":: -1", ": : -1", "-1::-1"],
+        ["::-1", ":: -1", ": : -1", "-1::-1", "5::-1", "-1:-7:-1"],
         feedback={
             "-1": "A single index gives one character. You need a whole slice.",
             ":-1": "With one colon, that number is read as the stop position.",
@@ -480,6 +495,16 @@ EXERCISES = (
             "n%2!=1",
             "not n % 2",
             "not n%2",
+            "n%2 == 0",
+            "n % 2==0",
+            "(n % 2) == 0",
+            "(n%2)==0",
+            "(n % 2 == 0)",
+            "not (n % 2)",
+            "n % 2 < 1",
+            "n%2 != 1",
+            "n & 1 == 0",
+            "not n & 1",
         ],
         feedback={
             "n % 2 == 1": "This keeps the numbers that leave something over when halved.",
@@ -505,7 +530,7 @@ EXERCISES = (
             "b": "`append` adds to a list. It does not replace what is already there.",
         },
         hints=(
-            "Assigning a list to another variable does not copy it.",
+            "Look at what `b = a` does: is a new list created?",
             "Both names point to the same list.",
         ),
         why="`b = a` gives the same list a second name, so a change made through `b` is visible "

@@ -114,8 +114,8 @@ identifies the event that requires [operator intervention](operations.md#recover
 1. Post `{"email": "..."}` to `/auth/password-reset/`. The response is HTTP 200 with
    `{"detail": "Password reset e-mail has been sent."}`, also for an unknown address, which
    gets no mail. A malformed or missing address returns 400 with `{"email": ["..."]}`.
-2. The mail links to the React page `/reset-password/{uid}/{token}` on the origin that sent
-   the request.
+2. The mail links to the React page `/reset-password/{uid}/{token}` on the host that received
+   the request. Call the endpoint through the same-origin proxy, or the link points at Django.
 3. From that page, post to `/auth/password-reset-confirm/{uid}/{token}/`. The body must repeat
    `uid` and `token` next to the two passwords.
 
@@ -128,7 +128,8 @@ Errors are HTTP 400 and keyed by field, each with a list of messages:
 
 - A used, expired or altered token returns `{"token": ["Invalid value"]}`.
 - An unreadable or unknown `uid` returns `{"uid": ["Invalid value"]}`.
-- A rejected or mismatched password returns `{"new_password2": ["..."]}`.
+- A rejected or mismatched password returns `{"new_password2": ["..."]}`. Field-level errors,
+  such as a password that is too long, can also come as `new_password1`.
 
 Neither endpoint needs the CSRF header or a JWT. Omit `Authorization`: an expired access token
 in that header returns 401.

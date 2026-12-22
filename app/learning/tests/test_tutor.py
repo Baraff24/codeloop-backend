@@ -405,6 +405,24 @@ class TutorApiTests(TestCase):
         with self.assertRaises(ValidationError):
             self.exercise.save()
 
+    def test_feedback_with_an_unknown_kind_is_a_validation_error(self):
+        for kind, spec in [
+            ("", {"correct_option": "a", "feedback": {"b": "x"}}),
+            ("", {"accepted_answers": [1], "feedback": {"b": "x"}}),
+            ("BOGUS", {"feedback": {"b": "x"}}),
+        ]:
+            item = Exercise(
+                title="Draft",
+                topic=TOPIC,
+                difficulty=1,
+                prompt="Prompt",
+                kind=kind,
+                answer_spec=spec,
+            )
+            with self.subTest(spec=spec), self.assertRaises(ValidationError) as raised:
+                item.full_clean()
+            self.assertIn("kind", raised.exception.message_dict)
+
     def test_hint_request_replay_order_and_exhaustion(self):
         first_payload = self.hint_payload()
         first = self.request_hint(first_payload)
