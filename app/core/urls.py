@@ -17,6 +17,7 @@ from django.contrib import admin
 from django.urls import include, path
 from django.views.generic import TemplateView
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
+from learning.views import RespondAPI
 
 from .health import ReadinessAPI
 
@@ -96,6 +97,11 @@ urlpatterns = [
                 ),
                 # Accounts endpoints
                 path("accounts/", include("accounts.urls")),
+                path(
+                    "adaptation/decisions/<uuid:pk>/respond/",
+                    RespondAPI.as_view(),
+                    name="respond-decision",
+                ),
                 path("learning/", include("learning.urls")),
                 path("telemetry/", include("telemetry.urls")),
                 path("gamification/", include("gamification.urls")),

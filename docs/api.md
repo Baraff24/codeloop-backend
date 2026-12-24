@@ -48,9 +48,9 @@ token in the cookie.
 | `POST /auth/logout/` | 200 | Blacklists the refresh token and clears its cookie |
 | `GET /learning/exercises/` | 200 | Lists active exercises, filtered by optional `topic` and `difficulty` |
 | `GET /learning/exercises/{id}/` | 200 | Returns a single active exercise with public options |
-| `POST /learning/sessions/` | 201 | Opens a session with an optional `topic` and the learner's initial difficulty |
+| `POST /learning/sessions/` | 201 | Accepts an optional topic and starting_exercise_id. The active starting exercise determines the initial level and topic when supplied. |
 | `GET /learning/sessions/` | 200 | Lists the signed-in learner's sessions |
-| `GET /learning/sessions/{id}/` | 200 | Returns session status and current target difficulty |
+| `GET /learning/sessions/{id}/` | 200 | Returns session status, applied target difficulty and pending_proposal |
 | `GET /learning/sessions/{id}/next-exercise/` | 200 | Returns `difficulty` and an available `exercise`, or `exercise: null` when the catalog is exhausted at that level |
 | `POST /learning/sessions/{id}/close/` | 200 | Closes the session, returns its `session_xp_earned` from persisted attempts and lets already accepted events finish |
 | `POST /learning/attempts/` | 201 / 200 | Submits an answer. HTTP 200 accompanies an exact replay |
@@ -124,8 +124,19 @@ Tutor requests accept JSON bodies up to 32 KiB. Answers must be nonblank strings
 2. Open a session with `{"topic":"python-basics"}` and fetch its next exercise. With a fresh
    learner, the first exercise is **01. Arithmetic order**.
 3. Submit option `a` three times using three separate submission keys. Each response records
-   `INCORRECT`. Poll the third event for an R3 decision with hint 1.
-4. Request an explicit hint and poll its event. R1 releases hint 2. Submit option `b` to solve
+   `INCORRECT`. Poll the third event for an R3 offer with no hint content.
+4. Request an explicit hint and poll its event. R1 releases hint 1. Submit option `b` to solve
    the exercise. Check that the progress endpoint increased by 10 XP for this version.
 5. Replay the successful request with its original key and input. Compare the returned attempt
    ID and check that total XP stays at the same value.
+
+## Learner choices in policy 2.0
+
+- GET /learning/exercises/ includes skill and code_snippet separately from the prompt. Only the submitted answer receives feedback. Explanations, answer keys and unpublished hints stay server-side.
+- R3 produces OFFER_HINT. Use the existing HINT_REQUESTED command to reveal the next hint. NO_HINTS_REMAINING marks exhaustion.
+- Read the session's pending_proposal after loading history. A processed event can still have a PENDING response_status. R2 and R4 propose a target without changing it.
+- POST /adaptation/decisions/{id}/respond/ accepts {"choice":"ACCEPT"} or {"choice":"DECLINE"}. It returns session detail. Only the session owner can respond. The same choice is replayable. Conflicting choices return 409. With code EVENTS_PENDING, refresh events before retrying. An unavailable target expires the proposal. Closing the session also expires it.
+- GET /learning/sessions/{id}/next-exercise/?current_exercise_id={id} excludes the open exercise. NEXT_AVAILABLE returns an exercise. CURRENT_ONLY keeps the open exercise. LEVEL_COMPLETE supplies alternatives. CATALOGUE_COMPLETE allows review.
+- POST /learning/sessions/{id}/level/ accepts {"difficulty":2} for explicit continuation after exhausting the target level. Revalidate availability on the server. An unresolved suggestion takes precedence.
+
+Run migrations before starting the API and worker with the new policy. The backfill preserves the IDs and XP of the original demo exercises. Pre-existing automatic changes are marked LEGACY.

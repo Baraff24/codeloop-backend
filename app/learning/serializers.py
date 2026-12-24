@@ -1,5 +1,8 @@
 from collections.abc import Mapping
 
+from adaptation.serializers import AdaptationDecisionSerializer
+from adaptation.services import pending_choices
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from telemetry.models import EventStatus
 
@@ -25,7 +28,18 @@ class ExerciseSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Exercise
-        fields = ["id", "title", "topic", "kind", "difficulty", "prompt", "options", "base_xp"]
+        fields = [
+            "id",
+            "title",
+            "topic",
+            "kind",
+            "difficulty",
+            "prompt",
+            "code_snippet",
+            "skill",
+            "options",
+            "base_xp",
+        ]
 
 
 class ExerciseFilterSerializer(serializers.Serializer):
@@ -34,6 +48,7 @@ class ExerciseFilterSerializer(serializers.Serializer):
 
 
 class SessionCreateSerializer(StrictSerializer):
+    starting_exercise_id = serializers.UUIDField(required=False)
     topic = serializers.SlugField(required=False, allow_blank=True, max_length=60, default="")
 
 
@@ -46,6 +61,30 @@ class SessionSerializer(serializers.ModelSerializer):
         fields = ["id", "topic", "status", "current_difficulty", "started_at", "ended_at"]
 
 
+class SessionDetailSerializer(SessionSerializer):
+    pending_proposal = serializers.SerializerMethodField()
+
+    class Meta(SessionSerializer.Meta):
+        fields = [*SessionSerializer.Meta.fields, "pending_proposal"]
+
+    @extend_schema_field(AdaptationDecisionSerializer(allow_null=True))
+    def get_pending_proposal(self, session):
+        decision = pending_choices(session).first()
+        return AdaptationDecisionSerializer(decision).data if decision else None
+
+
+class DecisionResponseSerializer(StrictSerializer):
+    choice = serializers.ChoiceField(choices=["ACCEPT", "DECLINE"])
+
+
+class LevelChoiceSerializer(StrictSerializer):
+    difficulty = serializers.ChoiceField(choices=[1, 2, 3])
+
+
+class NextExerciseQuerySerializer(StrictSerializer):
+    current_exercise_id = serializers.UUIDField(required=False)
+
+
 class ClosedSessionSerializer(SessionSerializer):
     session_xp_earned = serializers.IntegerField(read_only=True, min_value=0)
 
@@ -56,6 +95,8 @@ class ClosedSessionSerializer(SessionSerializer):
 class NextExerciseSerializer(serializers.Serializer):
     difficulty = serializers.IntegerField(min_value=1, max_value=3)
     exercise = ExerciseSerializer(allow_null=True)
+    alternatives = ExerciseSerializer(many=True)
+    reason_code = serializers.CharField()
 
 
 class AnswerField(serializers.CharField):

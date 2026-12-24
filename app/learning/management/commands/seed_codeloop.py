@@ -9,6 +9,7 @@ from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import IntegrityError, transaction
 
+from learning.content_v1 import teaching_fields
 from learning.models import Exercise, ExerciseKind, Hint
 
 TOPIC = "python-basics"
@@ -137,7 +138,7 @@ class Command(BaseCommand):
                     "title": title,
                     "topic": TOPIC,
                     "difficulty": difficulty,
-                    "prompt": prompt,
+                    **teaching_fields(key, prompt),
                     "kind": kind,
                     "options": choices,
                     "answer_spec": answer_spec,
