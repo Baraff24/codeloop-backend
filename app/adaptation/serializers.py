@@ -13,11 +13,16 @@ class ReleasedHintSerializer(serializers.ModelSerializer):
 class AdaptationDecisionSerializer(serializers.ModelSerializer):
     hint = ReleasedHintSerializer(allow_null=True)
     next_exercise_id = serializers.UUIDField(allow_null=True)
+    responded_at = serializers.DateTimeField(format="iso-8601", allow_null=True)
     created_at = serializers.DateTimeField(format="iso-8601")
 
     class Meta:
         model = AdaptationDecision
         fields = [
+            "id",
+            "response_status",
+            "responded_at",
+            "reason_code",
             "action",
             "rule_code",
             "policy_version",

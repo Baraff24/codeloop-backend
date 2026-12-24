@@ -5,8 +5,15 @@ from .models import AdaptationDecision
 
 @admin.register(AdaptationDecision)
 class AdaptationDecisionAdmin(admin.ModelAdmin):
-    list_display = ["event_id", "action", "rule_code", "policy_version", "created_at"]
-    list_filter = ["action", "rule_code", "policy_version"]
+    list_display = [
+        "event_id",
+        "action",
+        "response_status",
+        "rule_code",
+        "policy_version",
+        "created_at",
+    ]
+    list_filter = ["action", "response_status", "rule_code", "policy_version"]
     search_fields = ["event__id"]
     ordering = ["-created_at"]
 

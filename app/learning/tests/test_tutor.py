@@ -5,7 +5,12 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from adaptation.models import AdaptationAction, AdaptationDecision
-from adaptation.services import process_event, recoverable_heads, requeue_failed
+from adaptation.services import (
+    process_event,
+    recoverable_heads,
+    requeue_failed,
+    respond_to_decision,
+)
 from adaptation.tasks import process_learning_event
 from allauth.account.models import EmailAddress
 from django.contrib.auth import get_user_model
@@ -405,7 +410,8 @@ class AdaptationTests(TestCase):
         decisions = [AdaptationDecision.objects.get(event=event) for event in events]
         self.assertEqual([decision.rule_code for decision in decisions], ["R0", "R0", "R3", "R0"])
         self.assertEqual(decisions[2].evidence["errors_since_hint"], 3)
-        self.assertEqual(decisions[2].hint.order, 1)
+        self.assertEqual(decisions[2].action, "OFFER_HINT")
+        self.assertIsNone(decisions[2].hint)
         self.assertEqual(process_event(events[2].pk).pk, decisions[2].pk)
         process_learning_event.run(events[2].pk)
         self.assertEqual(AdaptationDecision.objects.count(), 4)
@@ -415,7 +421,7 @@ class AdaptationTests(TestCase):
         self.assertEqual(
             [AdaptationDecision.objects.get(event=e).rule_code for e in later], ["R0", "R0", "R3"]
         )
-        self.assertEqual(AdaptationDecision.objects.get(event=later[-1]).hint.order, 2)
+        self.assertIsNone(AdaptationDecision.objects.get(event=later[-1]).hint)
 
     def test_six_errors_lower_next_level_and_preserve_open_exercise(self):
         self.session.current_difficulty = 2
@@ -431,6 +437,9 @@ class AdaptationTests(TestCase):
         self.assertEqual(decision.rule_code, "R2")
         self.assertEqual(decision.next_exercise_id, easier.pk)
         self.assertEqual(decision.evidence["errors_since_difficulty_change"], 6)
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.current_difficulty, 2)
+        respond_to_decision(self.user, decision.pk, "ACCEPT")
         self.session.refresh_from_db()
         self.assertEqual(self.session.current_difficulty, 1)
         self.assertEqual(current.difficulty, 2)
@@ -465,6 +474,7 @@ class AdaptationTests(TestCase):
         self.assertEqual([d.rule_code for d in decisions], ["R0", "R0", "R0", "R0", "R4"])
         self.assertEqual(decisions[-1].next_exercise_id, intermediate[0].pk)
 
+        respond_to_decision(self.user, decisions[-1].pk, "ACCEPT")
         next_level = [self.submit(item, "a") for item in intermediate[:3]]
         process_learning_event.run(next_level[-1].pk)
         decision = AdaptationDecision.objects.get(event=next_level[-1])
@@ -501,7 +511,9 @@ class AdaptationTests(TestCase):
         scarce = exercise("Scarce current level", topic="scarce", difficulty=2, hints=2)
         errors = [self.submit(scarce, "b") for _ in range(6)]
         process_learning_event.run(errors[-1].pk)
-        self.assertEqual(AdaptationDecision.objects.get(event=errors[-1]).rule_code, "R3")
+        self.assertEqual(
+            AdaptationDecision.objects.get(event=errors[-1]).reason_code, "NO_COMPATIBLE_EXERCISE"
+        )
         self.session.refresh_from_db()
         self.assertEqual(self.session.current_difficulty, 2)
 
@@ -616,3 +628,32 @@ class PostgreSQLConcurrencyTests(TransactionTestCase):
             decisions = list(workers.map(process, range(2)))
         self.assertEqual(decisions[0], decisions[1])
         self.assertEqual(AdaptationDecision.objects.count(), 1)
+
+    def test_conflicting_responses_only_apply_once(self):
+        exercise("Advanced", difficulty=2)
+        with patch("telemetry.dispatch.dispatch_event"):
+            for i in range(3):
+                item = exercise(f"First {i}")
+                event = submit_attempt(self.user, self.first.pk, item.pk, "a", uuid4())[0].event
+        process_learning_event.run(event.pk)
+        decision = AdaptationDecision.objects.get(event=event)
+        url = reverse("respond-decision", args=[decision.id])
+        barrier = Barrier(2, timeout=10)
+
+        def post(choice):
+            close_old_connections()
+            try:
+                client = APIClient()
+                client.force_authenticate(self.user)
+                barrier.wait()
+                return client.post(url, {"choice": choice}, format="json").status_code
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            codes = list(workers.map(post, ["ACCEPT", "DECLINE"]))
+        self.assertEqual(sorted(codes), [200, 409])
+        self.first.refresh_from_db()
+        decision.refresh_from_db()
+        self.assertEqual(decision.response_status, "ACCEPTED" if codes[0] == 200 else "DECLINED")
+        self.assertEqual(self.first.current_difficulty, 2 if codes[0] == 200 else 1)

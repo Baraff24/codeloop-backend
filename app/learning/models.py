@@ -46,6 +46,10 @@ class Exercise(models.Model):
         "kind",
         "difficulty",
         "prompt",
+        "code_snippet",
+        "explanation",
+        "feedback_by_option",
+        "skill",
         "options",
         "answer_spec",
         "base_xp",
@@ -57,6 +61,10 @@ class Exercise(models.Model):
     kind = models.CharField(max_length=20, choices=ExerciseKind)
     difficulty = difficulty_field()
     prompt = models.TextField()
+    code_snippet = models.TextField(blank=True, default="")
+    skill = models.SlugField(blank=True, default="", max_length=60)
+    explanation = models.CharField(max_length=200, blank=True, default="")
+    feedback_by_option = models.JSONField(default=dict, blank=True)
     options = models.JSONField(default=list, blank=True)
     answer_spec = models.JSONField()
     base_xp = models.PositiveSmallIntegerField(default=10)
@@ -83,6 +91,13 @@ class Exercise(models.Model):
         super().clean()
         if not isinstance(self.answer_spec, dict):
             raise ValidationError({"answer_spec": "Use a JSON object."})
+        if not isinstance(self.feedback_by_option, dict) or any(
+            not isinstance(text, str) or not text.strip() or len(text) > 200
+            for text in self.feedback_by_option.values()
+        ):
+            raise ValidationError(
+                {"feedback_by_option": "Use option ids and 1–200 character messages."}
+            )
         if self.kind == ExerciseKind.CODE_QUIZ:
             if not isinstance(self.options, list) or not 2 <= len(self.options) <= 10:
                 raise ValidationError(
@@ -103,6 +118,12 @@ class Exercise(models.Model):
                     raise ValidationError({"options": "Each option needs a unique id and text."})
                 identifiers.add(option["id"])
             correct = self.answer_spec.get("correct_option")
+            if set(self.feedback_by_option) - identifiers or (
+                isinstance(correct, str) and correct in self.feedback_by_option
+            ):
+                raise ValidationError(
+                    {"feedback_by_option": "Only incorrect option ids are allowed."}
+                )
             if (
                 set(self.answer_spec) != {"correct_option"}
                 or not isinstance(correct, str)
@@ -110,6 +131,10 @@ class Exercise(models.Model):
             ):
                 raise ValidationError({"answer_spec": "Set correct_option to a listed option id."})
         elif self.kind == ExerciseKind.GUIDED_COMPLETION:
+            if self.feedback_by_option:
+                raise ValidationError(
+                    {"feedback_by_option": "Only use option feedback for quizzes."}
+                )
             accepted = self.answer_spec.get("accepted_answers")
             if self.options != []:
                 raise ValidationError({"options": "Leave options empty for a guided completion."})
@@ -185,6 +210,9 @@ class LearningSession(models.Model):
     topic = models.SlugField(max_length=60, blank=True)
     status = models.CharField(max_length=10, choices=SessionStatus, default=SessionStatus.ACTIVE)
     current_difficulty = difficulty_field(default=1)
+    # Start of the evidence window, including manual choices and declined proposals.
+    last_choice_sequence = models.PositiveIntegerField(default=0)
+    last_choice_at = models.DateTimeField(null=True, editable=False)
     last_event_sequence = models.PositiveIntegerField(default=0)
     started_at = models.DateTimeField(auto_now_add=True)
     ended_at = models.DateTimeField(null=True)

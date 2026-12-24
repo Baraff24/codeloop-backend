@@ -42,7 +42,7 @@ sequenceDiagram
     API-->>Browser: Return grade, awarded XP and event ID
     Queue-->>Worker: Wake the session consumer
     Worker->>DB: Lock session and load the earliest eligible event
-    Worker->>DB: Commit decision, any new difficulty, and PROCESSED status
+    Worker->>DB: Commit decision, any proposal and PROCESSED status
     Browser->>API: Poll by event ID
     API->>DB: Read the event and decision
     API-->>Browser: Return event status and any decision
@@ -61,7 +61,7 @@ sequenceDiagram
    after commit lets the worker read that transaction's results.
 5. [`process_event`](../app/adaptation/services.py) takes the same session lock and consumes
    the earliest event in sequence. A task may arrive twice or arrive before an earlier event.
-   The database holds one decision per event. The decision, updated target difficulty and
+   The database holds one decision per event. The decision, any level proposal and
    `PROCESSED` status commit together.
 
 The durable event record also serves as a transactional outbox. If publication fails, the
@@ -78,18 +78,18 @@ released in order within an exercise and session.
 | Rule | When it applies | Effect |
 | --- | --- | --- |
 | **R1** | The learner explicitly requests help and a hint remains | Release the next hint |
-| **R2** | Six consecutive wrong answers on the same exercise since the last correct answer or difficulty change | Lower the next target level by one when a compatible exercise exists |
-| **R3** | Three consecutive wrong answers on the same exercise since the last correct answer or released hint | Release the next hint |
-| **R4** | Three distinct exercises at the current level earn a first completion on their first attempt in the session, without a prior released hint, since the last difficulty change | Raise the next target level by one when a compatible exercise exists |
+| **R2** | Six consecutive wrong answers on the same exercise since the last correct answer or level choice | Offer one level down at the current target when compatible content exists |
+| **R3** | Three consecutive wrong answers on the same exercise since the last correct answer or released hint | Offer a hint without releasing it |
+| **R4** | Three distinct exercises at the current level earn a first completion on their first attempt in the session, without a prior released hint, since the last level choice | Offer one level up when compatible content exists |
 | **R0** | The event qualifies for no change | Persist the reason and keep the target level |
 
-For a wrong answer, R2 gets priority over R3 when its guards pass. Both difficulty changes stay
-within levels 1–3 and observe a 120-second cooldown after the previous change. A change affects
+For a wrong answer, R2 gets priority over R3 when its guards pass. The owner can accept or decline one pending proposal at a time. Both difficulty changes stay
+within levels 1–3 and observe a 120-second cooldown after the previous choice, including a decline. A change affects
 next-exercise selection. The learner can continue submitting to the current exercise while it
 remains active and within the session's topic.
 
 [`select_next_exercise`](../app/learning/services.py) chooses an active, uncompleted exercise at the
-requested level and, when set, topic. The catalog order is difficulty, title, then ID. During
+requested level and, when set, topic. Prefer an exact skill match when possible, then fall back to difficulty, title and ID. During
 adaptation, the candidate must already have been published when the event arrived, and only
 completions at or before that time count. Each decision stores the action, rule, policy version
 and evidence summary for inspection.
@@ -104,3 +104,7 @@ and evidence summary for inspection.
 
 An admin requeue resets the failure count on the same event. Other sessions continue processing.
 See the [recovery runbook](operations.md#recover-a-blocked-session) for logs and the admin path.
+
+## Session consistency
+
+The worker and HTTP commands lock the same LearningSession row. Responding to a level proposal requires an empty event backlog. A choice records the current sequence and server time, starting a fresh evidence window. Closing the session expires the open proposal, and a delayed worker cannot propose a new level on a closed session. Hint offers carry no private content. Only a separate hint request consumes a hint.

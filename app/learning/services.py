@@ -71,13 +71,20 @@ def submit_attempt(user, session_id, exercise_id, answer, submission_key):
         if first_completion:
             xp_awarded = progress.xp_awarded
 
+    if correct:
+        feedback = exercise.explanation or "Correct. Well done!"
+    elif exercise.kind == ExerciseKind.CODE_QUIZ:
+        feedback = exercise.feedback_by_option.get(answer, "Check the code and try again.")
+    else:
+        feedback = "That form is not in the accepted answers. Check the fragment and its spacing."
+
     attempt = Attempt.objects.create(
         session=session,
         exercise=exercise,
         submission_key=submission_key,
         answer=answer,
         outcome=AttemptOutcome.CORRECT if correct else AttemptOutcome.INCORRECT,
-        feedback="Correct. Well done!" if correct else "That answer does not match. Try again.",
+        feedback=feedback,
         first_completion=first_completion,
         xp_awarded=xp_awarded,
     )
@@ -93,7 +100,7 @@ def submit_attempt(user, session_id, exercise_id, answer, submission_key):
     return attempt, True
 
 
-def select_next_exercise(user_id, difficulty, topic, *, at=None):
+def select_next_exercise(user_id, difficulty, topic, *, at=None, exclude_id=None, skill=None):
     completions = ExerciseProgress.objects.filter(user_id=user_id)
     exercises = Exercise.objects.filter(is_active=True, difficulty=difficulty)
     if topic:
@@ -102,4 +109,9 @@ def select_next_exercise(user_id, difficulty, topic, *, at=None):
         # A delayed worker considers publications and completions through receipt time.
         completions = completions.filter(completed_at__lte=at)
         exercises = exercises.filter(published_at__lte=at)
-    return exercises.exclude(pk__in=completions.values("exercise_id")).first()
+    if exclude_id:
+        exercises = exercises.exclude(pk=exclude_id)
+    remaining = exercises.exclude(pk__in=completions.values("exercise_id"))
+    if skill and (match := remaining.filter(skill=skill).first()):
+        return match
+    return remaining.first()

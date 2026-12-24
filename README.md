@@ -2,8 +2,7 @@
 
 CodeLoop is an adaptive tutor for programming practice. Django grades quizzes and guided
 completions and awards XP on the first correct completion of each exercise version. Celery
-processes hints and difficulty changes asynchronously. The browser retrieves the result through
-the event API.
+offers hints and level changes asynchronously. Learners explicitly reveal hints and accept or decline level proposals. The browser reads the event history and the current session target.
 
 | Start here | What you will find |
 | --- | --- |

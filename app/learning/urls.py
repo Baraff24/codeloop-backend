@@ -3,6 +3,7 @@ from django.views.decorators.cache import never_cache
 
 from .views import (
     AttemptCreateAPI,
+    ChooseLevelAPI,
     ExerciseDetailAPI,
     ExerciseListAPI,
     NextExerciseAPI,
@@ -13,6 +14,7 @@ from .views import (
 
 app_name = "learning"
 urlpatterns = [
+    path("sessions/<uuid:pk>/level/", never_cache(ChooseLevelAPI.as_view()), name="choose-level"),
     path("exercises/", never_cache(ExerciseListAPI.as_view()), name="exercise-list"),
     path("exercises/<uuid:pk>/", never_cache(ExerciseDetailAPI.as_view()), name="exercise-detail"),
     path("sessions/", never_cache(SessionListAPI.as_view()), name="session-list"),
