@@ -1,0 +1,60 @@
+from .lesson import Completion, Quiz
+
+LESSONS = (
+    Completion(
+        key="teams",
+        title="09. Make full teams",
+        level=1,
+        skill="expressions",
+        code="players = 17\nprint(players ___ 5)",
+        task="Enter the integer division operator to count full teams of five.",
+        answers=("//",),
+        output="3",
+        hints=("A partial team cannot play.", "The remainder counts players on the bench."),
+        explanation="17 // 5 gives three full teams. Two players are left over.",
+    ),
+    Completion(
+        key="minutes",
+        title="10. Read a stopwatch",
+        level=2,
+        skill="expressions",
+        code="seconds = 143\nprint(seconds ___ 60)",
+        task="Enter the operator that keeps the seconds after whole minutes.",
+        answers=("%",),
+        output="23",
+        hints=("Two full minutes use 120 seconds.", "Look for the remainder operator."),
+        explanation="The remainder of 143 divided by 60 is 23, so the time is 2 minutes and 23 seconds.",
+    ),
+    Quiz(
+        key="swap",
+        title="11. Swap the scores",
+        level=3,
+        skill="variables",
+        code="home, away = 5, 9\nhome, away = away, home + 1\nprint(home, away)",
+        choices=(
+            ("9 10", "When is the new home score assigned?"),
+            ("5 10", "Check the order of the names to the right of the equals sign."),
+            ("9 6", None),
+        ),
+        hints=(
+            "Evaluate the entire right side first.",
+            "Use the original value of home in the addition.",
+        ),
+        explanation="Python computes 9 and 6 before rebinding either name. The new home score cannot affect this addition.",
+    ),
+    Completion(
+        key="laps",
+        title="12. Split a duration",
+        level=3,
+        skill="functions",
+        code="minutes, seconds = ___(187, 60)\nprint(minutes, seconds)",
+        task="Name the built-in that returns both the whole quotient and the remainder.",
+        answers=("divmod",),
+        output="3 7",
+        hints=(
+            "You need a pair of integers from one call.",
+            "The name combines division and modulo.",
+        ),
+        explanation="divmod returns the pair (187 // 60, 187 % 60). Unpacking gives 3 minutes and 7 seconds.",
+    ),
+)

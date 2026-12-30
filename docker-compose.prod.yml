@@ -9,6 +9,7 @@ services:
       - ./.env
     environment:
       DJANGO_SETTINGS_MODULE: config.settings.production
+      CODELOOP_SEED: "${CODELOOP_SEED:-1}"
     expose:
       - "8000"
     volumes:
@@ -91,12 +92,7 @@ services:
       - "443:443"
       - "443:443/udp"
     volumes:
-      - type: bind
-        source: ${CODELOOP_FRONTEND_DIST:-../codeloop-frontend/dist}
-        target: /srv/codeloop
-        read_only: true
-        bind:
-          create_host_path: false
+      - "${CODELOOP_FRONTEND_DIST:-../codeloop-frontend/dist}:/srv/codeloop:ro"
       - static_volume:/vol/staticfiles:ro
       - media_volume:/vol/mediafiles:ro
       - caddy_data:/data
@@ -106,8 +102,10 @@ services:
     environment:
       DOMAIN: ${DOMAIN}
       EMAIL: ${CADDY_EMAIL}
+      FRONTEND_ORIGIN: "${CODELOOP_FRONTEND_ORIGIN:-}"
 
 volumes:
+  empty_frontend:
   postgres_data:
   redis_data:
   static_volume:

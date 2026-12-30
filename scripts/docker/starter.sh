@@ -3,6 +3,9 @@ set -euo pipefail
 
 python manage.py check
 python manage.py migrate --noinput
+if [[ "${CODELOOP_SEED:-0}" == "1" ]]; then
+    python manage.py seed_codeloop
+fi
 python manage.py collectstatic --noinput
 
 # Migrations belong in source control; generate them explicitly during development.

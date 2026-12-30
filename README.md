@@ -8,6 +8,7 @@ offers hints and level changes asynchronously. Learners explicitly reveal hints 
 | --- | --- |
 | [Architecture](docs/architecture.md) | Module boundaries, the attempt lifecycle, data guarantees and adaptation rules |
 | [Browser API](docs/api.md) | JWT authentication, endpoint contracts and an end-to-end demo |
+| [Deployment](docs/operations.md#deployment-and-configuration) | Serve React locally or connect a separate Vercel frontend |
 | [Operations](docs/operations.md) | Exercise authoring, configuration, deployment and event recovery |
 
 ## Run locally
@@ -33,8 +34,10 @@ in your shell and run the seed again.
 docker compose exec -e CODELOOP_DEMO_PASSWORD app python manage.py seed_codeloop --demo-user
 ```
 
-Sign in with `demo@codeloop.example` and your chosen password. The catalog contains eight exercises in `python-basics` across three
-difficulty levels. Seed runs preserve existing exercise versions and the demo password. Use
+Sign in with `demo@codeloop.example` and your chosen password. The full catalog contains
+120 Python exercises across ten topics and three levels. The original eight exercises keep
+their IDs. Repeating the seed preserves XP, attempts, archived exercises and the demo password.
+See the [learning path](docs/operations.md#python-learning-path). Use
 `docker compose exec app python manage.py createsuperuser` to create a separate admin account.
 Give it an email address and use that email to sign in to Django admin.
 

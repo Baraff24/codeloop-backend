@@ -2,6 +2,19 @@
 
 [Start here](../README.md) · [Browser API](api.md) · [Operations](operations.md)
 
+## Scope of the adaptive tutor
+
+The project implements a focused version of Proposal 1. Learners predict output or complete a
+single gap. The server observes submitted answers and explicit hint requests. It uses repeated
+errors and first-try success as evidence for offering help or a change of difficulty. A learner
+can decline a level change, and asking for help never reduces the XP for an exercise. This
+lets the group demonstrate the effect of each rule by replaying a short sequence of events.
+
+The tutor does not infer cognitive load from elapsed time or debugger activity. Timestamps
+support ordering, recovery and cooldowns. Easier exercises in the same topic provide recovery
+practice. Separate side quests, variable rewards and an instrumented code editor are outside
+the implemented scope.
+
 ## Module boundaries
 
 CodeLoop is a modular Django application. Django REST Framework receives browser requests.

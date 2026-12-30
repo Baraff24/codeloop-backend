@@ -9,6 +9,7 @@ from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import IntegrityError, transaction
 
+from learning.catalogue import TOPICS
 from learning.content_v1 import teaching_fields
 from learning.models import Exercise, ExerciseKind, Hint
 
@@ -43,7 +44,7 @@ def completion(key, title, difficulty, prompt, accepted, hints):
     )
 
 
-EXERCISES = (
+ORIGINAL_EXERCISES = (
     quiz(
         "arithmetic",
         "01. Arithmetic order",
@@ -122,6 +123,30 @@ EXERCISES = (
 )
 
 
+def catalogue():
+    # Keep the original UUIDs, including for learners who already have attempts and XP.
+    for key, title, difficulty, prompt, kind, choices, answer_spec, hints in ORIGINAL_EXERCISES:
+        yield (
+            uuid5(NAMESPACE_URL, f"codeloop-demo/python-basics/v1/{key}"),
+            {
+                "title": title,
+                "topic": TOPIC,
+                "difficulty": difficulty,
+                **teaching_fields(key, prompt),
+                "kind": kind,
+                "options": choices,
+                "answer_spec": answer_spec,
+                "base_xp": difficulty * 10,
+            },
+            hints,
+        )
+
+    for topic, lessons in TOPICS.items():
+        for lesson in lessons:
+            pk = uuid5(NAMESPACE_URL, f"codeloop/{topic}/v2/{lesson.key}")
+            yield pk, {"topic": topic, **lesson.fields()}, lesson.hints
+
+
 class Command(BaseCommand):
     help = "Seed the Python practice catalogue and optionally create a verified development user."
 
@@ -131,20 +156,16 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, *args, **options):
         created_count = 0
-        for key, title, difficulty, prompt, kind, choices, answer_spec, hints in EXERCISES:
-            exercise, created = Exercise.objects.get_or_create(
-                pk=uuid5(NAMESPACE_URL, f"codeloop-demo/python-basics/v1/{key}"),
-                defaults={
-                    "title": title,
-                    "topic": TOPIC,
-                    "difficulty": difficulty,
-                    **teaching_fields(key, prompt),
-                    "kind": kind,
-                    "options": choices,
-                    "answer_spec": answer_spec,
-                    "base_xp": difficulty * 10,
-                },
+        entries = list(catalogue())
+        existing = set(
+            Exercise.objects.filter(pk__in=[pk for pk, _, _ in entries]).values_list(
+                "pk", flat=True
             )
+        )
+        for pk, fields, hints in entries:
+            if pk in existing:
+                continue
+            exercise, created = Exercise.objects.get_or_create(pk=pk, defaults=fields)
             if created:
                 for order, content in enumerate(hints, start=1):
                     Hint.objects.create(exercise=exercise, order=order, content=content)
@@ -155,7 +176,7 @@ class Command(BaseCommand):
         if options["demo_user"]:
             self.create_demo_user()
         self.stdout.write(
-            self.style.SUCCESS(f"Added {created_count} of {len(EXERCISES)} demo exercises.")
+            self.style.SUCCESS(f"Added {created_count} of {len(entries)} Python exercises.")
         )
 
     def create_demo_user(self):

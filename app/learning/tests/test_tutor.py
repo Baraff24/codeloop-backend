@@ -386,8 +386,8 @@ class TutorApiTests(TestCase):
             call_command("seed_codeloop", "--demo-user", verbosity=0)
             call_command("seed_codeloop", "--demo-user", verbosity=0)
         demo_exercises = Exercise.objects.filter(topic="python-basics", is_active=True)
-        self.assertEqual(demo_exercises.count(), 8)
-        self.assertEqual(Hint.objects.filter(exercise__in=demo_exercises).count(), 16)
+        self.assertEqual(demo_exercises.count(), 12)
+        self.assertEqual(Hint.objects.filter(exercise__in=demo_exercises).count(), 24)
         self.assertTrue(
             EmailAddress.objects.filter(user__username="codeloop-demo", verified=True).exists()
         )

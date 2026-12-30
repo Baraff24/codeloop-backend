@@ -19,6 +19,9 @@
 	}
 
 	handle {
+		@external expression `"{$FRONTEND_ORIGIN}" != ""`
+		redir @external {$FRONTEND_ORIGIN}{uri} 302
+
 		root * /srv/codeloop
 		try_files {path} /index.html
 		file_server
