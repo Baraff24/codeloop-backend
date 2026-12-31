@@ -1,0 +1,51 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="supported-color-schemes" content="dark">
+<title>{% block title %}CodeLoop{% endblock %}</title>
+<style>
+@media (max-width:420px){
+.in{padding:24px 16px!important}
+h1{font-size:24px!important}
+.code{padding:16px!important;font-size:12.5px!important}
+.btn-table{width:100%!important}
+.btn-cell{text-align:center!important}
+.btn{display:block!important}
+}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#0d1016;" bgcolor="#0d1016">
+{% block content %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#0d1016" style="background:#0d1016;">
+<tr><td align="center">
+<!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr><td class="in" align="left" style="padding:32px 24px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.6;color:#f0f3f9;text-align:left;word-break:break-word;overflow-wrap:anywhere;">
+<img src="{{ request.scheme }}://{{ request.get_host }}{% static 'accounts/email-logo.png' %}" width="148" height="32" alt="CodeLoop" style="display:block;border:0;color:#f0f3f9;font-size:20px;font-weight:700;">
+<h1 style="margin:28px 0 0;font-size:28px;line-height:1.2;letter-spacing:-.02em;font-weight:700;color:#f0f3f9;">{% block heading %}{% endblock %}</h1>
+<p style="margin:12px 0 0;color:#afbacf;">{% block intro %}{% endblock %}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#09090b" style="margin-top:24px;background:#09090b;border:1px solid #27272a;border-radius:16px;border-collapse:separate;overflow:hidden;font-family:Menlo,Consolas,'Courier New',monospace;">
+<tr><td bgcolor="#18181b" style="background:#18181b;border-bottom:1px solid #27272a;border-radius:15px 0 0 0;padding:12px 20px;font-size:12px;color:#a1a1aa;">{% block file_name %}{% endblock %}</td>
+<td bgcolor="#18181b" align="right" style="background:#18181b;border-bottom:1px solid #27272a;border-radius:0 15px 0 0;padding:12px 20px;font-size:12px;color:#a1a1aa;white-space:nowrap;">Python 3</td></tr>
+<tr><td class="code" colspan="2" style="padding:20px;font-size:14px;line-height:1.9;color:#e4e4e7;">
+{% block code %}{% endblock %}
+</td></tr>
+<tr><td colspan="2" bgcolor="#18181b" style="background:#18181b;border-top:1px solid #27272a;border-radius:0 0 15px 15px;padding:12px 20px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;color:#d4d4d8;">{% block output_label %}Output{% endblock %} <span style="margin-left:6px;padding:2px 8px;background:#27272a;border-radius:4px;color:#60ebbe;font-family:Menlo,Consolas,'Courier New',monospace;">{% block output_value %}{% endblock %}</span></td></tr>
+</table>
+<table role="presentation" class="btn-table" cellpadding="0" cellspacing="0" border="0" style="margin-top:24px;">
+<tr><td class="btn-cell" bgcolor="#60ebbe" style="background:#60ebbe;border-radius:8px;"><a class="btn" href="{% block button_url %}{% endblock %}" style="display:inline-block;padding:14px 26px;color:#08231b;font-weight:700;text-decoration:none;">{% block button_text %}{% endblock %}</a></td></tr>
+</table>
+<p style="margin:20px 0 0;font-size:13px;line-height:1.55;color:#afbacf;">{% block note %}{% endblock %} If the button does not open, copy this into your browser:<br><a href="{% block link_url %}{% endblock %}" style="color:#60ebbe;text-decoration:none;word-break:break-all;">{% block link_text %}{% endblock %}</a></p>
+<p style="margin:24px 0 0;font-size:13px;line-height:1.55;color:#afbacf;">{% block footer %}{% endblock %}</p>
+<p style="margin:12px 0 0;font-size:13px;line-height:1.55;color:#afbacf;">&copy; {% now "Y" as current_year %}{{ current_year }} {{ current_site.name }}. All rights reserved.</p>
+</td></tr>
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr>
+</table>
+{% endblock %}
+</body>
+</html>

@@ -6,6 +6,10 @@ from urllib.parse import urlsplit
 from allauth.account.models import EmailAddress, EmailConfirmationHMAC
 from allauth.socialaccount.models import SocialApp
 from django.contrib.sites.models import Site
+from django.contrib.staticfiles import finders
+from django.core.cache import cache
+from django.template.loader import render_to_string
+from django.templatetags.static import static
 from django.test import TestCase
 from django.urls import Resolver404, resolve, reverse
 from rest_framework import status
@@ -226,6 +230,7 @@ def find_email_link(body, url_name):
 
 class AuthenticationTests(TestCase):
     def setUp(self):
+        cache.clear()  # allauth keeps its email rate limits in the cache
         self.client = APIClient()
         self.password = "UniquePass!2026-for-tests"
         self.user = User.objects.create_user(
@@ -382,14 +387,14 @@ class AuthenticationTests(TestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
         self.assertEqual(len(mail.outbox), 1)
-        url, params = find_email_link(mail.outbox[0].body, "password_reset_confirm")
-        uid = params["uidb64"]
-        token = params["token"]
-        browser_url = reverse(
-            "account_reset_password_from_key", kwargs={"uidb36": uid, "key": token}
+        browser_url, params = find_email_link(
+            mail.outbox[0].body, "account_reset_password_from_key"
         )
+        uid = params["uidb36"]
+        token = params["key"]
+        url = reverse("password_reset_confirm", args=[uid, token])
         self.assertIn(browser_url, mail.outbox[0].alternatives[0].content)
-        self.assertEqual(self.client.get(browser_url, follow=True).status_code, status.HTTP_200_OK)
+        self.assert_reset_link_opens(browser_url)
         new_password = "AnotherUniquePass!2026"
         response = self.client.post(
             url,
@@ -404,6 +409,53 @@ class AuthenticationTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(new_password))
+
+    def assert_reset_link_opens(self, url):
+        # A bad token also answers 200; only a good one redirects to the password form.
+        response = self.client.get(url, follow=True)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.request["PATH_INFO"].endswith("set-password/"))
+
+    def assert_email(self, subject, url_name):
+        from django.core import mail
+
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertEqual(message.subject, subject)
+        url, _ = find_email_link(message.body, url_name)
+        self.assertIn(url, message.alternatives[0].content)
+        return url
+
+    def test_allauth_password_reset_email_link_opens(self):
+        self.client.post(reverse("account_reset_password"), {"email": self.user.email})
+        url = self.assert_email("Reset your CodeLoop password", "account_reset_password_from_key")
+        self.assert_reset_link_opens(url)
+
+    def test_signup_with_registered_email_sends_reset_link(self):
+        self.client.post(
+            reverse("account_signup"),
+            {
+                "username": "second",
+                "email": self.user.email,
+                "password1": self.password,
+                "password2": self.password,
+            },
+        )
+        self.assert_email("You already have a CodeLoop account", "account_reset_password")
+
+    def test_email_html_escapes_username(self):
+        html = render_to_string(
+            "account/email/email_confirmation_message.html", {"user": User(username="<b>x</b>")}
+        )
+        self.assertIn("&lt;b&gt;x&lt;/b&gt;", html)
+        self.assertNotIn("<b>x</b>", html)
+
+    def test_email_logo_is_a_static_file(self):
+        html = render_to_string(
+            "account/email/email_confirmation_message.html", {"user": self.user}
+        )
+        self.assertIn(static("accounts/email-logo.png"), html)
+        self.assertIsNotNone(finders.find("accounts/email-logo.png"))
 
     def test_unknown_password_reset_email_does_not_expose_accounts(self):
         from django.core import mail

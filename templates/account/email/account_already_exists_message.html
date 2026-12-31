@@ -1,0 +1,19 @@
+{% extends "account/email/base_message.html" %}
+{% block title %}You already have a CodeLoop account{% endblock %}
+{% block button_url %}{{ password_reset_url }}{% endblock %}
+{% block link_url %}{{ password_reset_url }}{% endblock %}
+{% block link_text %}{{ password_reset_url }}{% endblock %}
+{% block heading %}You already have an account{% endblock %}
+{% block intro %}Someone tried to sign up with <b style="color:#f0f3f9;">{{ email }}</b>, but that email already has an account.{% endblock %}
+{% block file_name %}sign_up.py{% endblock %}
+{% block code %}
+<div style="padding-left:28px;text-indent:-28px;"><span style="display:inline-block;width:28px;text-indent:0;color:#71717a;">1</span>accounts = [<span style="color:#ffcc72;">"{{ email }}"</span>]</div>
+<div style="padding-left:28px;text-indent:-28px;"><span style="display:inline-block;width:28px;text-indent:0;color:#71717a;">2</span>new_email = <span style="color:#ffcc72;">"{{ email }}"</span></div>
+<div style="padding-left:28px;text-indent:-28px;"><span style="display:inline-block;width:28px;text-indent:0;color:#71717a;">3</span>&nbsp;</div>
+<div style="padding-left:28px;text-indent:-28px;"><span style="display:inline-block;width:28px;text-indent:0;color:#71717a;">4</span><span style="color:#60ebbe;">print</span>(new_email <span style="color:#bca3ff;">in</span> accounts)</div>
+{% endblock %}
+{% block output_label %}Output{% endblock %}
+{% block output_value %}True{% endblock %}
+{% block button_text %}Reset your password{% endblock %}
+{% block note %}Forgot your password? The button lets you set a new one.{% endblock %}
+{% block footer %}Remember your password? Just sign in as usual. If this wasn’t you, you can ignore this email.{% endblock %}

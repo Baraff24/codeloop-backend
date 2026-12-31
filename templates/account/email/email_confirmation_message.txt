@@ -1,0 +1,10 @@
+{% load account %}{% autoescape off %}{% with site_domain=current_site.domain %}{% user_display user as user_display %}One value left to change
+
+Hi {{ user_display }}, confirm your email to open your account.
+
+{{ activate_url }}
+
+The link works for 24 hours.
+
+You got this email because {{ user_display }} used this address to register on {{ site_domain }}.
+Didn’t sign up for CodeLoop? You can ignore this email.{% endwith %}{% endautoescape %}

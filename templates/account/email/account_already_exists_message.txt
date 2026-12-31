@@ -1,0 +1,9 @@
+{% autoescape off %}You already have an account
+
+Someone tried to sign up with {{ email }}, but that email already has an account.
+
+{{ password_reset_url }}
+
+Forgot your password? The link lets you set a new one.
+
+Remember your password? Just sign in as usual. If this wasn’t you, you can ignore this email.{% endautoescape %}

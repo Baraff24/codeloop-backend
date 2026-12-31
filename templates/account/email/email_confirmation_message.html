@@ -1,80 +1,22 @@
+{% extends "account/email/base_message.html" %}
 {% load account %}
-{% load i18n %}
-
-<!DOCTYPE html>
-<html lang="it">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            background-color: #f4f4f4;
-            color: #333;
-            margin: 0;
-            padding: 0;
-        }
-        .email-container {
-            background-color: #fff;
-            padding: 20px;
-            margin: 20px auto;
-            max-width: 600px;
-            border-radius: 8px;
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-        }
-        A*A’
-        .email-header {
-            text-align: center;
-            margin-bottom: 20px;
-        }
-        .email-header img {
-            max-width: 150px;
-        }
-        .email-body {
-            line-height: 1.6;
-        }
-        .email-footer {
-            text-align: center;
-            margin-top: 20px;
-            font-size: 12px;
-            color: #888;
-        }
-        .activate-button {
-            display: inline-block;
-            padding: 10px 20px;
-            margin: 20px 0;
-            font-size: 16px;
-            color: #fff;
-            background-color: #007bff;
-            border: none;
-            border-radius: 4px;
-            text-decoration: none;
-        }
-        .activate-button:hover {
-            background-color: #0056b3;
-        }
-    </style>
-</head>
-<body>
-    <div class="email-container">
-        <div class="email-header">
-            <img src="https://cdn.pixabay.com/photo/2016/09/14/20/50/tooth-1670434_1280.png" alt="Logo Azienda">
-        </div>
-        <div class="email-body">
-            {% autoescape off %}
-            {% user_display user as user_display %}
-            {% blocktrans with site_name=current_site.name site_domain=current_site.domain %}
-            <p>Stai ricevendo questa email perché l'utente {{ user_display }} ha fornito il tuo indirizzo email per registrare un account su {{ site_domain }}.</p>
-            <p>Per confermare che questo sia corretto, clicca sul bottone sottostante:</p>
-            <p style="text-align: center;">
-                <a href="{{ activate_url }}" class="activate-button">Conferma il tuo account</a>
-            </p>
-            {% endblocktrans %}
-            {% endautoescape %}
-        </div>
-        <div class="email-footer">
-            <p>&copy; {{ current_year }} {{ current_site.name }}. Tutti i diritti riservati.</p>
-        </div>
-    </div>
-</body>
-</html>
+{% block title %}Confirm your email for CodeLoop{% endblock %}
+{% block content %}{% user_display user as user_display %}{{ block.super }}{% endblock %}
+{% block button_url %}{{ activate_url }}{% endblock %}
+{% block link_url %}{{ activate_url }}{% endblock %}
+{% block link_text %}{{ activate_url }}{% endblock %}
+{% block heading %}One value left to change{% endblock %}
+{% block intro %}Hi <b style="color:#f0f3f9;">{{ user_display }}</b>, confirm your email to open your account.{% endblock %}
+{% block file_name %}welcome.py{% endblock %}
+{% block code %}
+<div style="padding-left:28px;text-indent:-28px;"><span style="display:inline-block;width:28px;text-indent:0;color:#71717a;">1</span>student = <span style="color:#ffcc72;">"{{ user_display }}"</span></div>
+<div style="padding-left:28px;text-indent:-28px;"><span style="display:inline-block;width:28px;text-indent:0;color:#71717a;">2</span>email_confirmed = <span style="color:#bca3ff;">False</span></div>
+<div style="padding-left:28px;text-indent:-28px;"><span style="display:inline-block;width:28px;text-indent:0;color:#71717a;">3</span>&nbsp;</div>
+<div style="padding-left:28px;text-indent:-28px;"><span style="display:inline-block;width:28px;text-indent:0;color:#71717a;">4</span><span style="color:#bca3ff;">if</span> email_confirmed:</div>
+<div style="padding-left:28px;text-indent:-28px;"><span style="display:inline-block;width:28px;text-indent:0;color:#71717a;">5</span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#60ebbe;">print</span>(<span style="color:#ffcc72;">"Let's start!"</span>)</div>
+{% endblock %}
+{% block output_label %}After you confirm{% endblock %}
+{% block output_value %}Let's start!{% endblock %}
+{% block button_text %}Confirm email{% endblock %}
+{% block note %}The link works for 24 hours.{% endblock %}
+{% block footer %}{% with site_domain=current_site.domain %}You got this email because {{ user_display }} used this address to register on {{ site_domain }}.{% endwith %} Didn’t sign up for CodeLoop? You can ignore this email.{% endblock %}

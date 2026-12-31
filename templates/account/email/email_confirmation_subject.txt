@@ -1,4 +1,1 @@
-{% load i18n %}
-{% autoescape off %}
-{% blocktrans %}Conferma la tua Email{% endblocktrans %}
-{% endautoescape %}
+{% autoescape off %}Confirm your email for CodeLoop{% endautoescape %}
