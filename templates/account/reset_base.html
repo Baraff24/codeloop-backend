@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>{% block title %}Reset your password{% endblock %} · CodeLoop</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --mint: #60ebbe;
+      --line: #2a303d;
+      --ink: #f0f3f9;
+      --muted: #afbacf;
+    }
+    * { box-sizing: border-box }
+    body {
+      margin: 0;
+      background: #0d1016 radial-gradient(#242a36 1px, transparent 1px) center / 22px 22px;
+      color: var(--ink);
+      font: 1rem/1.55 "Plus Jakarta Sans", system-ui, sans-serif;
+    }
+    main {
+      min-height: 100vh;
+      min-height: 100svh;
+      display: grid;
+      place-content: center;
+      grid-template-columns: minmax(0, 28rem);
+      padding: 2rem 1rem;
+    }
+    header { display: flex; align-items: center; justify-content: center; gap: .6rem;
+             font-size: 1.25rem; font-weight: 750; letter-spacing: -.04em }
+    svg { background: var(--mint); border-radius: .65rem; padding: .45rem }
+    h1 { margin: 1.3rem 0; text-align: center; font-size: 1.55rem; line-height: 1.25; letter-spacing: -.035em }
+    section {
+      border: 1px solid var(--line);
+      border-radius: 1rem;
+      background: #151922;
+      padding: clamp(1.25rem, 6vw, 2rem);
+      box-shadow: 0 16px 48px #0003;
+      overflow-wrap: anywhere;
+      font-size: .925rem;
+    }
+    p { margin: 0; color: var(--muted) }
+    form > div, .primary { margin-top: 1.25rem }
+    label { display: block; font-size: .875rem; font-weight: 600 }
+    input:not([type=hidden]), .primary {
+      display: block; width: 100%; padding: .75rem; border-radius: .6rem; font: inherit;
+    }
+    input:not([type=hidden]) {
+      margin-top: .4rem; background: #0d1016; border: 1px solid #444d61; color: var(--ink); font-size: 1rem;
+    }
+    :focus-visible { outline: 2px solid var(--mint); outline-offset: 3px }
+    .helptext, .errorlist { font-size: .8125rem; color: var(--muted); margin: .5rem 0 }
+    ul { padding-left: 1.2rem; margin: .5rem 0 }
+    .errorlist { color: #ffabb7 }
+    input[aria-invalid=true] { border-color: #ff8799 }
+    a { color: var(--mint); text-underline-offset: .25em }
+    .primary, .back { font-weight: 650; text-align: center; text-decoration: none }
+    .primary { border: 0; background: var(--mint); color: #08231b; cursor: pointer }
+    .primary:hover { background: #85f4d0 }
+    .back { display: block; margin-top: 1.25rem; border-top: 1px solid var(--line); padding-top: 1rem }
+    .back:hover { text-decoration: underline }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <svg aria-hidden="true" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#08231b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m6 7-5 5 5 5m12-10 5 5-5 5M14 4l-4 16"/>
+      </svg>
+      CodeLoop
+    </header>
+    <h1>{% block heading %}Reset your password{% endblock %}</h1>
+    <section>
+      {% block content %}{% endblock %}
+      {% block login %}<a class="back" href="{{ frontend_origin }}/login">Back to sign in</a>{% endblock %}
+    </section>
+  </main>
+</body>
+</html>
